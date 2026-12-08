@@ -820,3 +820,8 @@ Regressions found: Corrected textarea label behavior for restored text; updated 
 Next recommended action: Obtain explicit approval for the new public tool, apply production migration before code rollout, deploy and run live anonymous PDF/settings smoke checks. No production changes made.
 
 - 2026-11-30: Deployed the single-column free invoice generator plus completed optional payment instructions/settings as dpl_G1uMk1oJnKozVHKnAMqGEVi6WQos (Ready, promoted to www.clientwave.app). Production migration 20261130000000_add_custom_payment_instructions verified. Cloud compilation/TypeScript/162 pages PASS; live anonymous desktop/mobile form->preview->download order and real PDF contents PASS with no app write requests/page errors. Database health 200/ok=true and signed-out session/company 401 PASS. All 81 targeted local regressions, anonymous E2E and settings/onboarding fixture checks PASS. No customer/business records were read or changed by migration/smoke checks; no emails or payments sent.
+
+### Local Google sign-in button
+
+- PASS (local): ESLint passed for AuthPageClient.tsx and the /login route returned HTTP 200.
+- Pending: Open /login in Chrome, select Google's rendered button, complete account selection, and confirm the account lands in the local workspace or on the email verification screen when required.

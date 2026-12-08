@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { GoogleIcon } from "@/components/GoogleIcon";
+import Script from "next/script";
 import DevDbHealthBanner from "@/components/DevDbHealthBanner";
 
 type Mode = "login" | "register";
@@ -62,7 +62,8 @@ export default function AuthPageClient() {
   const [mode, setMode] = useState<Mode>("register");
   const [message, setMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  const [googleReady, setGoogleReady] = useState(false);
+  const googleButton = useRef<HTMLDivElement>(null);
+  const [googleLoadFailed, setGoogleLoadFailed] = useState(false);
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
   const handleGoogleCredential = useCallback(
@@ -149,42 +150,39 @@ export default function AuthPageClient() {
           >
             <div className="space-y-2 rounded-2xl border border-brand-primary-100 bg-white px-4 py-4 text-center text-brand-primary-700 shadow-sm">
               {googleClientId ? (
-                <div id="google-signin-button" className="w-full" />
+                <>
+                  <Script
+                    id="google-gsi-script"
+                    src="https://accounts.google.com/gsi/client"
+                    onReady={() => {
+                      const identity = window.google?.accounts?.id;
+                      const button = googleButton.current;
+                      if (!identity || !button) {
+                        setGoogleLoadFailed(true);
+                        return;
+                      }
+                      identity.initialize({
+                        client_id: googleClientId,
+                        callback: ({ credential }) => handleGoogleCredential(credential),
+                        ux_mode: "popup",
+                      });
+                      button.replaceChildren();
+                      identity.renderButton(button, { theme: "outline", size: "large" });
+                      setGoogleLoadFailed(false);
+                    }}
+                    onError={() => setGoogleLoadFailed(true)}
+                  />
+                  <div ref={googleButton} className="flex justify-center" />
+                  {googleLoadFailed && (
+                    <p role="status" className="text-xs text-rose-600">
+                      Google sign-in couldn?t load. Refresh the page to try again.
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="text-xs text-zinc-500">
                   Google sign-in is disabled until `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is configured.
                 </p>
-              )}
-              {googleClientId && !googleReady && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (window.google?.accounts?.id?.prompt) {
-                      window.google.accounts.id.prompt();
-                    } else if (!document.getElementById("google-gsi-script")) {
-                      const script = document.createElement("script");
-                      script.id = "google-gsi-script";
-                      script.src = "https://accounts.google.com/gsi/client";
-                      script.async = true;
-                      script.defer = true;
-                      script.onload = () => {
-                        setTimeout(() => {
-                          window.google?.accounts?.id?.initialize?.({
-                            client_id: googleClientId,
-                            callback: (response) => handleGoogleCredential(response.credential),
-                            ux_mode: "popup",
-                          });
-                          window.google?.accounts?.id?.prompt?.();
-                        }, 100);
-                      };
-                      document.head.appendChild(script);
-                    }
-                  }}
-                  className="btn-ui btn-ui-primary mt-2 flex w-full items-center justify-center gap-2 text-sm shadow-sm"
-                >
-                  <GoogleIcon className="mr-1 h-4 w-5" />
-                  Login / Register with Google
-                </button>
               )}
             </div>
 

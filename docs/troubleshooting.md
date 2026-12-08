@@ -188,6 +188,10 @@ npx prisma migrate deploy
 5. **Template Issues**: Ensure email templates are properly formatted
 6. **Unsubscribe Lists**: Check if recipients have unsubscribed
 
+### Google Sign-In on Localhost
+
+Open the local login page and select **Sign in with Google** to open Google's account chooser. The OAuth web client configured by `NEXT_PUBLIC_GOOGLE_CLIENT_ID` must allow both `http://localhost` and `http://localhost:3000` under Authorized JavaScript origins when using the default dev port.
+
 ### Calendar Integration Issues
 **Symptom**: Calendar events not syncing properly
 
