@@ -1,12 +1,15 @@
-import { NextRequest, NextResponse } from 'next/server';
+import {getGoogleCalendarBusyTimes} from '@/lib/google-calendar';
+import { hostReservationWhere } from '@/lib/booking-reservation-scope';
+import { BookingConflictError, withHostBookingLocks } from '@/services/booking-reservations';
+import { bookingRequestSchema } from '@/lib/scheduling-validation';
+import { NextRequest, NextResponse, after } from 'next/server';
 import prisma from '@/lib/prisma';
-import { sendEmail } from '@/lib/email';
-import {
-  generateGoogleCalendarUrl,
-  generateOutlookCalendarUrl,
-  type CalendarEvent,
-} from '@/lib/calendar';
-import { createGoogleCalendarEvent } from '@/lib/google-calendar';
+import {SchedulingError} from '@/services/scheduling-access';
+import {legacySlotConfiguration} from '@/services/legacy-booking-availability';
+import {enforceSchedulingRateLimit} from '@/services/scheduling-rate-limit';
+import {queueBookingNotifications} from '@/services/booking-notification-queue';
+import {processSchedulingJobs} from '@/services/scheduling-jobs';
+import {schedulingManagementToken,schedulingTokenDigest} from '@/lib/scheduling-management-token';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,58 +23,55 @@ export function OPTIONS() {
 
 const normalizeSlug = (slug: string) => slug.trim().toLowerCase();
 const slugToName = (slug: string) => slug.replace(/[-_]+/g, ' ').trim();
-
-const parseTimeMarker = (value: string) => {
-  const [hoursRaw, minutesRaw] = value.split(':');
-  const hours = Number(hoursRaw);
-  const minutes = Number(minutesRaw);
-  if (
-    Number.isNaN(hours) ||
-    Number.isNaN(minutes) ||
-    hours < 0 ||
-    hours > 23 ||
-    minutes < 0 ||
-    minutes > 59
-  ) {
-    return null;
-  }
-  return hours * 60 + minutes;
+const isUnknownSlugArgumentError = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return message.includes('Unknown argument `slug`');
 };
 
 
-const getClientIdentifier = (request: NextRequest) => {
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return forwarded || request.headers.get('x-real-ip') || 'unknown';
-};
 
-const ensureRateLimit = (_identifier: string) => true;
 
 const findUser = async (slug: string) => {
   const normalized = normalizeSlug(slug);
-  const baseWhere = {
-    OR: [
+  const buildBaseWhere = (includeSlug: boolean) => {
+    const or: any[] = [
       { id: normalized },
       { email: { equals: normalized, mode: 'insensitive' as const } },
       { name: { equals: slugToName(normalized), mode: 'insensitive' as const } },
-    ],
+    ];
+    if (includeSlug) {
+      or.splice(1, 0, { slug: { equals: normalized, mode: 'insensitive' as const } });
+    }
+    return { OR: or };
   };
   const include = {
     company: { select: { name: true } },
   };
 
-  return (
-    (await prisma.user.findFirst({
-      where: {
-        ...baseWhere,
-        availabilities: { some: { isActive: true } },
-      },
-      include,
-    })) ??
-    (await prisma.user.findFirst({
-      where: baseWhere,
-      include,
-    }))
-  );
+  const queryUser = async (includeSlug: boolean) => {
+    const baseWhere = buildBaseWhere(includeSlug);
+    return (
+      (await prisma.user.findFirst({
+        where: {
+          ...baseWhere,
+          availabilities: { some: { isActive: true } },
+        },
+        include,
+      })) ??
+      (await prisma.user.findFirst({
+        where: baseWhere,
+        include,
+      }))
+    );
+  };
+
+  try {
+    return await queryUser(true);
+  } catch (error) {
+    if (!isUnknownSlugArgumentError(error)) throw error;
+    console.warn('bookings: user.slug is unavailable in current Prisma schema; retrying without slug lookup.');
+    return queryUser(false);
+  }
 };
 
 const jsonWithCors = (body: unknown, status?: number) =>
@@ -89,8 +89,7 @@ export async function POST(request: NextRequest) {
     return jsonWithCors({ error: 'User not found' }, 404);
   }
 
-  const identifier = `${user.id}:${getClientIdentifier(request)}`;
-  ensureRateLimit(identifier);
+  try{await enforceSchedulingRateLimit(request,'legacy-booking:'+user.id);}catch(error){return jsonWithCors({error:error instanceof SchedulingError?error.message:'Booking is temporarily unavailable.'},error instanceof SchedulingError?error.status:503);}
 
   let payload: {
     clientName?: string;
@@ -103,7 +102,9 @@ export async function POST(request: NextRequest) {
   };
 
   try {
-    payload = await request.json();
+    const parsed = bookingRequestSchema.safeParse(await request.json());
+    if (!parsed.success) return jsonWithCors({ error: parsed.error.issues[0]?.message ?? 'Invalid booking payload' }, 400);
+    payload = parsed.data;
   } catch {
     return jsonWithCors({ error: 'Invalid booking payload' }, 400);
   }
@@ -120,89 +121,39 @@ export async function POST(request: NextRequest) {
   }
 
   const hostTimeZone = user.timezone ?? 'America/Los_Angeles';
-  const getHostTimeParts = (date: Date) => {
-    const formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: hostTimeZone,
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-      weekday: 'short',
-    });
-    const parts = formatter.formatToParts(date);
-    const hourStr = parts.find((part) => part.type === 'hour')?.value ?? '00';
-    const minuteStr = parts.find((part) => part.type === 'minute')?.value ?? '00';
-    const weekday = (parts.find((part) => part.type === 'weekday')?.value ?? '').slice(0, 3).toLowerCase();
-    const weekdayMap: Record<string, number> = {
-      sun: 0,
-      mon: 1,
-      tue: 2,
-      wed: 3,
-      thu: 4,
-      fri: 5,
-      sat: 6,
-    };
-    return {
-      hour: Number(hourStr),
-      minute: Number(minuteStr),
-      dayOfWeek: weekdayMap[weekday] ?? date.getUTCDay(),
-    };
-  };
 
-  const startInfo = getHostTimeParts(startDate);
-  const endInfo = getHostTimeParts(endDate);
-  const dayOfWeek = startInfo.dayOfWeek;
-  const startMinutes = startInfo.hour * 60 + startInfo.minute;
-  const endMinutes = endInfo.hour * 60 + endInfo.minute;
-  if (startMinutes === null || endMinutes === null) {
-    return jsonWithCors({ error: 'Invalid time format' }, 400);
-  }
 
-  const availability = await prisma.availability.findFirst({
-    where: { userId: user.id, dayOfWeek, isActive: true },
-  });
-  if (!availability) {
-    return jsonWithCors({ error: 'No availability defined for the requested day' }, 400);
-  }
-  const availableStart = parseTimeMarker(availability.startTime);
-  const availableEnd = parseTimeMarker(availability.endTime);
-  const duration = Number.isFinite(availability.duration) && availability.duration > 0 ? availability.duration : 30;
-  const buffer = Number.isFinite(availability.buffer) && availability.buffer >= 0 ? availability.buffer : 0;
-  const requestedDuration = Math.round((endDate.getTime() - startDate.getTime()) / 60000);
-  const slotStep = duration + buffer;
-  const alignsToGrid = availableStart !== null ? (startMinutes - availableStart) % slotStep === 0 : false;
-
-  if (startInfo.dayOfWeek !== endInfo.dayOfWeek) {
-    return jsonWithCors({ error: 'Requested slot cannot span multiple days' }, 400);
-  }
-  if (
-    availableStart === null ||
-    availableEnd === null ||
-    startMinutes < availableStart ||
-    endMinutes > availableEnd
-  ) {
-    return jsonWithCors({ error: 'Requested slot falls outside availability' }, 400);
-  }
-  if (requestedDuration !== duration || endMinutes !== startMinutes + duration || !alignsToGrid) {
-    return jsonWithCors({ error: 'Requested slot does not align with configured availability' }, 400);
-  }
-
-  const conflict = await prisma.booking.findFirst({
-    where: {
-      userId: user.id,
-      status: { notIn: ['CANCELLED', 'CANCELED', 'cancelled', 'canceled'] },
-      OR: [{ startTime: { lt: endDate }, endTime: { gt: startDate } }],
-    },
-  });
-  if (conflict) {
-    return jsonWithCors({ error: 'Requested slot already booked' }, 409);
+  let availability;
+  try {availability=await legacySlotConfiguration(prisma,user.id,hostTimeZone,startDate,endDate);}
+  catch(error){return jsonWithCors({error:error instanceof Error?error.message:'Invalid appointment time.'},400);}
+  const padding = availability.buffer * 60000;
+  const protectedStart = new Date(startDate.getTime() - padding);
+  const protectedEnd = new Date(endDate.getTime() + padding);
+  if (user.googleCalendarConnected) {
+    try {
+      const busy = await getGoogleCalendarBusyTimes(user.id, protectedStart, protectedEnd, { strict: true });
+      if (busy.some(period => protectedStart < period.end && protectedEnd > period.start)) return jsonWithCors({ error: 'Requested slot conflicts with the host calendar.' }, 409);
+    } catch {
+      return jsonWithCors({ error: 'Calendar availability could not be verified. Please try again shortly.' }, 503);
+    }
   }
 
   const normalizedPhone = clientPhone?.trim() || null;
 
+  let reservation;
+  try {
+    reservation = await withHostBookingLocks([user.id,`customer:${user.companyId}:${clientEmail.toLowerCase()}`], async tx => {
+      const currentAvailability=await legacySlotConfiguration(tx,user.id,hostTimeZone,startDate,endDate);
+      if(JSON.stringify(currentAvailability)!==JSON.stringify(availability))throw new BookingConflictError('Availability changed. Please refresh and choose a time again.');
+      const conflict = await tx.booking.findFirst({ where: {
+        ...hostReservationWhere([user.id]),
+        startTime: { lt: protectedEnd }, endTime: { gt: protectedStart },
+      } });
+      if (conflict) throw new BookingConflictError('Requested slot already booked');
   let clientId: string | null = null;
   if (clientEmail && user.companyId) {
     const companyId = user.companyId;
-    const existingClient = await prisma.client.findFirst({
+    const existingClient = await tx.client.findFirst({
       where: {
         companyId,
         email: { equals: clientEmail.trim(), mode: 'insensitive' },
@@ -211,7 +162,7 @@ export async function POST(request: NextRequest) {
     if (existingClient) {
       clientId = existingClient.id;
       if (normalizedPhone && normalizedPhone !== existingClient.phone) {
-        await prisma.client.update({
+        await tx.client.update({
           where: { id: existingClient.id },
           data: { phone: normalizedPhone },
         });
@@ -219,7 +170,8 @@ export async function POST(request: NextRequest) {
     } else {
       // Create a Lead instead of a Client if not found
       const resolvedSource = source?.trim() || 'Booking Form';
-      await prisma.lead.create({
+      const existingLead=await tx.lead.findFirst({where:{companyId,email:{equals:clientEmail.trim(),mode:'insensitive'}}});
+      if(!existingLead)await tx.lead.create({
         data: {
           companyId,
           assignedToId: user.id,
@@ -236,7 +188,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const booking = await prisma.booking.create({
+  const booking = await tx.booking.create({
     data: {
       userId: user.id,
       clientName: clientName.trim(),
@@ -246,139 +198,31 @@ export async function POST(request: NextRequest) {
       endTime: endDate,
       notes: notes?.trim() || null,
       status: 'CONFIRMED',
+      bufferMinutes: availability.buffer,
+      manageTokenExpiresAt: new Date(endDate.getTime()+30*86400000),
+      participants:{create:{userId:user.id}},
     },
+    include:{user:{select:{timezone:true}}},
   });
+  await tx.booking.update({where:{id:booking.id},data:{manageTokenHash:schedulingTokenDigest(schedulingManagementToken(booking))}});
+  await queueBookingNotifications(tx,booking,'CONFIRMATION');
 
-  const timeZone = user.timezone || 'America/Los_Angeles';
-  const formattedStart = startDate.toLocaleString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-    timeZone,
-  });
-  const formattedEnd = endDate.toLocaleString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-    timeZone,
-  });
-  const formattedDate = startDate.toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone,
-  });
-  const companyName = user.company?.name || user.companyName || 'ClientWave';
-
-  // Create Google Calendar event if host has Google Calendar connected
-  try {
-    const googleEventId = await createGoogleCalendarEvent(user.id, {
-      summary: `Session with ${clientName.trim()}`,
-      description: notes?.trim() || `Meeting with ${clientName.trim()}`,
-      location: 'Online / Phone',
-      start: startDate,
-      end: endDate,
-      attendees: [clientEmail.trim()],
-      privateExtendedProperties: {
-        bookingId: booking.id,
-      },
+      return { booking, clientId };
     });
-
-    if (googleEventId) {
-      console.log(`✅ Google Calendar event created: ${googleEventId}`);
-    }
   } catch (error) {
-    // Don't fail the booking if calendar creation fails
-    console.error('Failed to create Google Calendar event:', error);
+    if (error instanceof BookingConflictError) return jsonWithCors({ error: error.message }, 409);
+    console.error('Booking reservation failed', error);
+    return jsonWithCors({ error: 'Unable to reserve the appointment. Please try again.' }, 500);
   }
+  const { booking, clientId } = reservation;
 
-  // Generate calendar links
-  const calendarEvent: CalendarEvent = {
-    title: `Session with ${user.name || companyName}`,
-    description: notes?.trim() || `Meeting with ${user.name || companyName}`,
-    location: 'Online / Phone',
-    startTime: startDate,
-    endTime: endDate,
-    attendeeEmail: clientEmail.trim(),
-    attendeeName: clientName.trim(),
-  };
-
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
-  const googleCalUrl = generateGoogleCalendarUrl(calendarEvent);
-  const outlookCalUrl = generateOutlookCalendarUrl(calendarEvent);
-  const icsUrl = `${appBase}/api/calendar/ics?bookingId=${booking.id}`;
-
-  if (clientEmail) {
-    await sendEmail({
-      from: process.env.RESEND_FROM || 'no-reply@clientwave.app',
-      to: [clientEmail.trim()],
-      subject: `Booking confirmed with ${companyName}`,
-      html: `
-        <div style="font-family:system-ui,sans-serif; max-width:640px; margin:0 auto; padding:24px;">
-          <h1 style="margin-bottom:12px; color:#111;">Booking confirmed</h1>
-          <p style="margin-bottom:6px;">Hi ${clientName.split(' ')[0] || clientName},</p>
-          <p style="margin-bottom:12px;">Your session with ${user.name || companyName} is booked for ${formattedDate} from ${formattedStart} - ${formattedEnd} (${timeZone}).</p>
-          
-          <div style="margin: 24px 0; padding: 20px; background-color: #f0f9ff; border-radius: 8px; text-align: center;">
-            <p style="margin: 0 0 16px 0; font-weight: 600; color: #1f2937; font-size: 16px;">📅 Add to Your Calendar</p>
-            <p style="margin: 0 0 16px 0; font-size: 14px; color: #6b7280;">Don't forget! Click a button below to save this to your calendar.</p>
-            
-            <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center" style="margin: 0 auto;">
-              <tr>
-                <td style="padding-bottom: 12px;">
-                  <a href="${googleCalUrl}" target="_blank" style="display: block; padding: 12px 24px; background-color: #4f46e5; color: white; text-decoration: none; border-radius: 6px; font-weight: 500; min-width: 240px; text-align: center;">
-                    🗓️ Add to Google Calendar
-                  </a>
-                </td>
-              </tr>
-              <tr>
-                <td style="padding-bottom: 12px;">
-                  <a href="${outlookCalUrl}" target="_blank" style="display: block; padding: 12px 24px; background-color: #4f46e5; color: white; text-decoration: none; border-radius: 6px; font-weight: 500; min-width: 240px; text-align: center;">
-                    📅 Add to Outlook
-                  </a>
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <a href="${icsUrl}" download style="display: block; padding: 12px 24px; background-color: transparent; color: #4f46e5; text-decoration: none; border-radius: 6px; font-weight: 500; min-width: 240px; text-align: center; border: 2px solid #4f46e5;">
-                    🍎 Download for Apple Calendar
-                  </a>
-                </td>
-              </tr>
-            </table>
-          </div>
-          
-          <p style="margin:0;">If you need to reschedule, reply to this email.</p>
-        </div>
-      `,
-    });
-  }
-
-  const phoneDisplay = normalizedPhone ?? '—';
-
-  if (user.email) {
-    await sendEmail({
-      from: process.env.RESEND_FROM || 'no-reply@clientwave.app',
-      to: [user.email],
-      subject: `New booking: ${clientName}`,
-      html: `
-        <div style="font-family:system-ui,sans-serif; max-width:640px; margin:0 auto; padding:24px;">
-          <h1 style="margin-bottom:12px; color:#111;">New booking received</h1>
-          <p style="margin-bottom:4px;">Client: ${clientName}</p>
-          <p style="margin-bottom:4px;">Email: ${clientEmail}</p>
-          <p style="margin-bottom:4px;">Phone: ${phoneDisplay}</p>
-          <p style="margin-bottom:12px;">When: ${formattedDate} from ${formattedStart} - ${formattedEnd} (${timeZone})</p>
-          <p style="margin:0;">Notes: ${notes || 'None'}</p>
-        </div>
-      `,
-    });
-  }
+  after(()=>processSchedulingJobs(booking.id));
 
   const response = NextResponse.json(
     {
       success: true,
       bookingId: booking.id,
+      manageUrl: `/schedule/manage/${schedulingManagementToken(booking)}`,
       clientId,
       clientPhone: normalizedPhone,
     },

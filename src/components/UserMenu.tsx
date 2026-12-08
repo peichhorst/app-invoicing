@@ -1,5 +1,6 @@
 'use client';
 
+import { SwitchBackButton } from './SwitchBackButton';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
@@ -44,6 +45,7 @@ const resetThemeColor = () => {
 };
 
 type UserMenuUser = {
+    switchBackEmail?: string | null;
   name?: string | null;
   email?: string | null;
   companyName?: string | null;
@@ -69,8 +71,11 @@ export default function UserMenu({ user }: UserMenuProps) {
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
+
+
   const toggle = () => setOpen((prev) => !prev);
   const close = () => setOpen(false);
+
 
   const renderAvatar = (size: number) =>
     user.logoDataUrl ? (
@@ -121,6 +126,7 @@ export default function UserMenu({ user }: UserMenuProps) {
             />
           </div>
           <div className="space-y-2 text-sm">
+            <SwitchBackButton email={user?.switchBackEmail} className="w-full rounded-xl border px-4 py-2 text-sm" />
             <Link
               href="/dashboard/settings"
               onClick={close}

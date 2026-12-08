@@ -2,6 +2,14 @@
 
 The Proposals module enables you to create and send professional estimates and project proposals that convert prospects into paying clients. Create compelling offers that clearly communicate value and drive action.
 
+## Current Workflow Model
+
+- Proposals can be created for either a `Lead` or an existing `Client`.
+- A lead-backed proposal is the normal pre-sale path.
+- `Client` should be treated as won business / active customer, not just any prospect in the pipeline.
+- Invoices still require a client record.
+- When a signed lead-backed proposal is completed or converted into a contract, ClientWave automatically creates or reuses the client record and preserves the original lead for reporting.
+
 ## Understanding Proposals
 
 A proposal in ClientWave is more than just an estimate—it's a comprehensive document that outlines the scope of work, establishes expectations, and builds confidence in your ability to deliver. Each proposal includes:
@@ -16,11 +24,20 @@ A proposal in ClientWave is more than just an estimate—it's a comprehensive do
 
 ### New Proposal Process
 1. Navigate to **Proposals > New Proposal**
-2. Select the associated opportunity
+2. Select whether the proposal is for a lead or a client
 3. Choose an appropriate template
 4. Customize the scope of work
 5. Set pricing and timeline
 6. Review and send to the client
+
+### Usage Example
+1. Create a new lead in **Leads**
+2. Open the lead and click **Create Proposal**
+3. Draft and send the proposal while the record is still a lead
+4. Have the recipient review and sign the proposal from the public proposal link
+5. Complete the signed proposal or convert it to a contract
+6. ClientWave automatically converts that lead into a client for downstream billing
+7. Create or review the generated invoice from the new client record
 
 ### Template-Based Creation
 - Use pre-designed templates for common services
@@ -178,10 +195,10 @@ A proposal in ClientWave is more than just an estimate—it's a comprehensive do
 ## Integration Capabilities
 
 ### CRM Connection
-- Seamless flow from opportunity to proposal
+- Seamless flow from lead or client to proposal
 - Contact information synchronization
 - Activity logging
-- Pipeline progression
+- Pipeline progression with preserved lead provenance after conversion
 
 ### Project Management
 - Automatic project creation upon acceptance

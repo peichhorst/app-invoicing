@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import prisma from '@/lib/prisma';
 import { Payment, PaymentProvider, PaymentStatus, Prisma } from '@prisma/client';
+import { getInvoiceDisplayTotals } from '@/lib/invoice-display';
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripe = stripeSecretKey
@@ -42,6 +43,14 @@ export async function POST(request: Request) {
         total: true,
         status: true,
         currency: true,
+        items: {
+          select: {
+            quantity: true,
+            unitPrice: true,
+            taxRate: true,
+            total: true,
+          },
+        },
       },
     });
 
@@ -62,8 +71,9 @@ export async function POST(request: Request) {
     }
 
     targetUser = await prisma.user.findUnique({ where: { id: invoice.userId } });
-    amount = Math.max(1, Math.round((invoice.total || 0) * 100));
-    invoiceTotal = invoice.total ?? 0;
+    const invoiceTotals = getInvoiceDisplayTotals(invoice);
+    amount = Math.max(1, Math.round(invoiceTotals.total * 100));
+    invoiceTotal = invoiceTotals.total;
     invoiceCurrency = invoice.currency ?? 'USD';
     clientId = invoice.clientId ?? null;
 

@@ -1,6 +1,7 @@
 // src/app/api/stripe/v1/calculate/route.ts
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getInvoiceDisplayTotals } from '@/lib/invoice-display';
 
 export async function POST(request: Request) {
   try {
@@ -21,6 +22,14 @@ export async function POST(request: Request) {
         taxRate: true,
         currency: true,
         status: true,
+        items: {
+          select: {
+            quantity: true,
+            unitPrice: true,
+            taxRate: true,
+            total: true,
+          },
+        },
       },
     });
 
@@ -32,15 +41,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invoice already paid' }, { status: 400 });
     }
 
+    const totals = getInvoiceDisplayTotals(invoice);
+
     // Return calculation in the expected format
     return NextResponse.json({
       invoiceId: invoice.id,
-      subtotal: Number(invoice.subTotal) || 0,
-      tax: Number(invoice.taxAmount) || 0,
+      subtotal: totals.subtotal,
+      tax: totals.tax,
       taxRate: Number(invoice.taxRate) || 0,
-      total: Number(invoice.total) || 0,
+      total: totals.total,
       currency: invoice.currency || 'USD',
-      amountInCents: Math.round((Number(invoice.total) || 0) * 100),
+      amountInCents: Math.round(totals.total * 100),
     });
   } catch (error: any) {
     console.error('Calculate payment failed', error);

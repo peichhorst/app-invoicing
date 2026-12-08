@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { DashboardSidebar, type SidebarProfile } from './DashboardSidebar';
 import { useMobileSidebar } from '@/components/MobileSidebarContext';
@@ -15,17 +15,45 @@ export function DashboardShell({ children, sidebarRole = null, sidebarProfile = 
   const pathname = usePathname();
   const { mobileOpen, close } = useMobileSidebar();
   const hideSidebar = pathname?.startsWith('/dashboard/onboarding');
+  const [resolvedSidebarProfile, setResolvedSidebarProfile] = useState<SidebarProfile | null>(sidebarProfile);
 
   useEffect(() => {
     close();
   }, [pathname, close]);
+
+  useEffect(() => {
+    setResolvedSidebarProfile(sidebarProfile);
+  }, [sidebarProfile]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+
+    const handleSidebarProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<Partial<SidebarProfile>>).detail;
+      if (!detail) return;
+
+      setResolvedSidebarProfile((current) => ({
+        ...(current ?? {}),
+        ...detail,
+        company: {
+          ...(current?.company ?? {}),
+          ...(detail.company ?? {}),
+        },
+      }));
+    };
+
+    window.addEventListener('sidebar-profile-updated', handleSidebarProfileUpdated as EventListener);
+    return () => {
+      window.removeEventListener('sidebar-profile-updated', handleSidebarProfileUpdated as EventListener);
+    };
+  }, []);
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <div className="flex min-h-screen">
         {!hideSidebar && (
           <div className="hidden md:block md:w-70">
-            <DashboardSidebar role={sidebarRole} profile={sidebarProfile} />
+            <DashboardSidebar role={sidebarRole} profile={resolvedSidebarProfile} />
           </div>
         )}
         <div className="flex-1 min-w-0">
@@ -55,7 +83,7 @@ export function DashboardShell({ children, sidebarRole = null, sidebarProfile = 
                   />
                 </svg>
               </button>
-              <DashboardSidebar className="h-full pt-4" role={sidebarRole} profile={sidebarProfile} />
+              <DashboardSidebar className="h-full pt-4" role={sidebarRole} profile={resolvedSidebarProfile} />
             </div>
           </div>
         </div>

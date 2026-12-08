@@ -1,3 +1,4 @@
+import {hostReservationWhere} from '@/lib/booking-reservation-scope';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getGoogleCalendarBusyTimes } from '@/lib/google-calendar';
@@ -15,6 +16,10 @@ const corsHeaders = {
 const normalizeSlug = (slug: string): string => slug.trim().toLowerCase();
 const slugToName = (slug: string): string =>
   slug.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+const isUnknownSlugArgumentError = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return message.includes('Unknown argument `slug`');
+};
 
 // Handle preflight
 export function OPTIONS() {
@@ -34,17 +39,25 @@ export async function GET(request: NextRequest) {
   const normalizedSlug = normalizeSlug(userSlug);
   const nameCandidate = slugToName(normalizedSlug);
 
-  const baseWhere = {
-    OR: [
+  const buildBaseWhere = (includeSlug: boolean) => {
+    const or: any[] = [
       { id: normalizedSlug },
-      { email: normalizedSlug },
+      { email: { equals: normalizedSlug, mode: 'insensitive' as const } },
       { name: { equals: nameCandidate, mode: 'insensitive' as const } },
-    ],
+    ];
+    if (includeSlug) {
+      or.splice(1, 0, { slug: { equals: normalizedSlug, mode: 'insensitive' as const } });
+    }
+    return { OR: or };
   };
 
   const selectUser = {
     id: true,
     timezone: true,
+    googleCalendarConnected: true,
+    enablePhone: true,
+    enableVideo: true,
+    enableInPerson: true,
     company: {
       select: {
         primaryColor: true,
@@ -52,31 +65,38 @@ export async function GET(request: NextRequest) {
     },
   };
 
-  // Prefer a matching user with active availability to avoid slug collisions.
-  const user =
-    (await prisma.user.findFirst({
-      where: {
-        ...baseWhere,
-        availabilities: { some: { isActive: true } },
-      },
-      select: selectUser,
-    })) ??
-    (await prisma.user.findFirst({
-      where: baseWhere,
-      select: selectUser,
-    }));
+  const queryUser = async (includeSlug: boolean) => {
+    const baseWhere = buildBaseWhere(includeSlug);
+    // Prefer a matching user with active availability to avoid collisions.
+    return (
+      (await prisma.user.findFirst({
+        where: {
+          ...baseWhere,
+          availabilities: { some: { isActive: true } },
+        },
+        select: selectUser,
+      })) ??
+      (await prisma.user.findFirst({
+        where: baseWhere,
+        select: selectUser,
+      }))
+    );
+  };
+
+  let user;
+  try {
+    user = await queryUser(true);
+  } catch (error) {
+    if (!isUnknownSlugArgumentError(error)) throw error;
+    console.warn('availability: user.slug is unavailable in current Prisma schema; retrying without slug lookup.');
+    user = await queryUser(false);
+  }
 
   if (!user) {
     return NextResponse.json({ error: 'User not found' }, { status: 404, headers: corsHeaders });
   }
 
   const hostTimezone = user.timezone ?? 'America/Los_Angeles';
-
-  console.log('availability request', {
-    slug: normalizedSlug,
-    userId: user.id,
-    now: new Date().toISOString(),
-  });
 
   const availability = await prisma.availability.findMany({
     where: { userId: user.id, isActive: true },
@@ -92,36 +112,28 @@ export async function GET(request: NextRequest) {
 
   const now = new Date();
   const future = new Date(now);
-  future.setMonth(future.getMonth() + 12);
+  future.setDate(future.getDate() + 181);
 
   const bookings = await prisma.booking.findMany({
     where: {
-      userId: user.id,
-      startTime: { lt: future },
-      status: { notIn: ['CANCELLED', 'CANCELED', 'cancelled', 'canceled'] },
+      ...hostReservationWhere([user.id]),
+      startTime: { lt: future }, endTime:{gt:new Date(now.getTime()-480*60000)},
     },
-    select: { startTime: true, endTime: true },
+    select: { startTime: true, endTime: true, bufferMinutes:true },
   });
 
-  console.log('bookings fetched', { count: bookings.length, userId: user.id, now: now.toISOString(), future: future.toISOString() });
 
   // Fetch Google Calendar busy times if connected
   // Note: Google Calendar FreeBusy API has a max 3-month window
   let googleBusyTimes: Array<{ start: Date; end: Date }> = [];
   try {
-    const googleFuture = new Date(now);
-    googleFuture.setMonth(googleFuture.getMonth() + 3); // Limit to 3 months for Google API
-    googleBusyTimes = await getGoogleCalendarBusyTimes(user.id, now, googleFuture);
-    console.log('Google Calendar busy times fetched', { count: googleBusyTimes.length, userId: user.id });
-    if (googleBusyTimes.length > 0) {
-      console.log('Google busy times:', googleBusyTimes.map(b => ({ 
-        start: b.start.toISOString(), 
-        end: b.end.toISOString() 
-      })));
+    if(user.googleCalendarConnected){
+      const chunks=Array.from({length:3},(_,index)=>({start:new Date(now.getTime()+index*60*86400000),end:new Date(now.getTime()+(index+1)*60*86400000)}));
+      googleBusyTimes=(await Promise.all(chunks.map(chunk=>getGoogleCalendarBusyTimes(user.id,chunk.start,chunk.end,{strict:true})))).flat();
     }
   } catch (error) {
     console.error('Error fetching Google Calendar busy times:', error);
-    // Continue without Google Calendar data
+    if (user.googleCalendarConnected) return NextResponse.json({ error: 'Calendar availability could not be verified. Please try again shortly.' }, { status: 503, headers: corsHeaders });
   }
 
   // Helper to parse time string like "09:00" to minutes
@@ -143,8 +155,8 @@ export async function GET(request: NextRequest) {
     const slots: Array<{ start: Date; end: Date; startTime24: string; date: string }> = [];
     const startMin = parseTime(dayConfig.startTime);
     const endMin = parseTime(dayConfig.endTime);
-    const duration = dayConfig.duration || 30;
-    const buffer = dayConfig.buffer || 0;
+    const duration = Number.isFinite(dayConfig.duration) && dayConfig.duration > 0 ? dayConfig.duration : 30;
+    const buffer = Number.isFinite(dayConfig.buffer) && dayConfig.buffer >= 0 ? dayConfig.buffer : 0;
     
     let cursor = startMin;
     while (cursor + duration <= endMin) {
@@ -173,6 +185,7 @@ export async function GET(request: NextRequest) {
     });
   };
 
+  const exceptions=await prisma.availabilityException.findMany({where:{userId:user.id}});
   const googleBlockedSlots: Array<{ date: string; startTime: string }> = [];
   const hostDateFormatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: hostTimezone,
@@ -209,7 +222,11 @@ export async function GET(request: NextRequest) {
     
     // Check each slot against Google busy times.
     daySlots.forEach(slot => {
-      if (hasOverlap(slot.start, slot.end, googleBusyTimes)) {
+      const exception=exceptions.find(entry=>entry.date===dateKey);
+      const padding=Math.max(0,Math.min(480,dayConfig.buffer))*60000;
+      const invalidException=exception&&(exception.closed||!Array.isArray(exception.windows)||!(exception.windows as Array<{startTime:string;endTime:string}>).some(window=>window.startTime<=slot.startTime24&&window.endTime>=formatTime(parseTime(slot.startTime24)+dayConfig.duration)));
+      const appConflict=bookings.some(booking=>{const buffer=Math.max(padding,booking.bufferMinutes*60000);return slot.start.getTime()<booking.endTime.getTime()+buffer&&slot.end.getTime()>booking.startTime.getTime()-buffer;});
+      if (slot.start<=now || invalidException || appConflict || hasOverlap(new Date(slot.start.getTime()-padding), new Date(slot.end.getTime()+padding), googleBusyTimes)) {
         googleBlockedSlots.push({
           date: slot.date,
           startTime: slot.startTime24,
@@ -220,17 +237,6 @@ export async function GET(request: NextRequest) {
 
   // Combine app bookings and Google Calendar blocked slots.
   const allBusySlots = [
-    ...bookings.map((b: { startTime: Date; endTime: Date }) => {
-      const start = b.startTime;
-      const startTime24 = start.toLocaleTimeString('en-US', {
-        timeZone: hostTimezone,
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      });
-      const date = start.toLocaleDateString('en-CA', { timeZone: hostTimezone });
-      return { date, startTime: startTime24, source: 'booking' };
-    }),
     ...googleBlockedSlots.map((slot) => ({ ...slot, source: 'google' })),
   ];
 
@@ -255,20 +261,22 @@ export async function GET(request: NextRequest) {
       return 0;
     });
 
-  console.log('Total blocked slots:', bookedSlots.length, {
-    fromBookings: bookings.length,
-    fromGoogle: googleBlockedSlots.length,
-  });
-
-  // Debug: log bookedSlots to the page for inspection
-  console.log('API returning bookedSlots:', JSON.stringify(bookedSlots, null, 2));
+  const meetingDuration =
+    availability.find((entry: { duration: number }) => Number.isFinite(entry.duration) && entry.duration > 0)
+      ?.duration ?? 30;
+  const meetingTypes = [
+    ...(user.enablePhone ? ['phone'] : []),
+    ...(user.enableVideo ? ['video'] : []),
+    ...(user.enableInPerson ? ['inperson'] : []),
+  ];
   return NextResponse.json(
     {
       availability,
       bookedSlots,
       hostTimezone,
+      meetingDuration,
+      meetingTypes: meetingTypes.length > 0 ? meetingTypes : ['phone'],
       primaryColor: user.company?.primaryColor ?? null,
-      __debugBookedSlots: bookedSlots, // Expose for frontend debug
     },
     { headers: corsHeaders },
   );

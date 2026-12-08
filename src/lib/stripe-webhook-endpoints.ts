@@ -2,7 +2,7 @@ import prisma from '@/lib/prisma';
 import { stripeConnect } from '@/lib/stripe-connect';
 import type Stripe from 'stripe';
 
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app').replace(/\/$/, '');
+const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app').replace(/\/$/, '');
 const WEBHOOK_URL = `${APP_URL}/api/stripe/webhook`;
 const WEBHOOK_EVENTS: Stripe.WebhookEndpointCreateParams.EnabledEvent[] = [
   'checkout.session.completed',

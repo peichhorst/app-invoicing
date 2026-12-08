@@ -4,7 +4,7 @@ Get up and running with ClientWave in just a few minutes. This guide will walk y
 
 ## Account Setup
 
-1. **Sign up**: Visit [app.clientwave.app](https://app.clientwave.app) and create your account
+1. **Sign up**: Visit [clientwave.app](https://clientwave.app) and create your account
 2. **Company Profile**: Complete your company information including name, logo, and contact details
 3. **Business Details**: Configure your business settings such as operating hours and service areas
 

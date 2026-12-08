@@ -5,9 +5,10 @@ import { useRouter } from 'next/navigation';
 
 type Props = {
   invoiceId: string;
+  hasBeenSent: boolean;
 };
 
-export function ResendButton({ invoiceId }: Props) {
+export function ResendButton({ invoiceId, hasBeenSent }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [activeMode, setActiveMode] = useState<'original' | 'reminder' | null>(null);
@@ -46,14 +47,30 @@ export function ResendButton({ invoiceId }: Props) {
     }
   };
 
+  const handleClick = () => {
+    if (sending) return;
+    if (!hasBeenSent) {
+      void resend('original');
+      return;
+    }
+    setIsOpen(true);
+  };
+
+  const buttonTitle = hasBeenSent ? 'Resend invoice' : 'Send invoice';
+  const buttonSrLabel = sending
+    ? 'Sending...'
+    : hasBeenSent
+    ? 'Choose resend mode'
+    : 'Send invoice';
+
   return (
     <div className="flex items-center gap-2">
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
+        onClick={handleClick}
         disabled={sending}
         className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50 disabled:cursor-not-allowed disabled:opacity-50"
-        title="Resend invoice"
+        title={buttonTitle}
       >
         <span aria-hidden="true">
           {sending ? (
@@ -64,7 +81,7 @@ export function ResendButton({ invoiceId }: Props) {
             '\u2709'
           )}
         </span>
-        <span className="sr-only">{sending ? 'Sending...' : 'Choose resend mode'}</span>
+        <span className="sr-only">{buttonSrLabel}</span>
       </button>
 
       {isOpen && (

@@ -1,3 +1,7 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
+import { BulkRecordSelection, BulkSelectionToolbar, BulkSelectAll, BulkSelectRecord } from '@/components/BulkRecordSelection';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
@@ -62,18 +66,21 @@ export default async function LeadsPage({ searchParams }: PageProps) {
     },
   });
 
-  const myLeads = leads.filter((lead: any) => lead.assignedToId === user.id);
-  const otherLeads = scopeValue === 'all' ? leads.filter((lead: any) => lead.assignedToId !== user.id) : [];
+  const range = queryWindow(leads.length, await searchParams);
+  const visibleRows = leads.slice(range.start, range.end);
+  const myLeads = visibleRows.filter((lead: any) => lead.assignedToId === user.id);
+  const otherLeads = scopeValue === 'all' ? visibleRows.filter((lead: any) => lead.assignedToId !== user.id) : [];
   const groupedLeads =
     scopeValue === 'all'
       ? [
           { label: 'My Leads', leads: myLeads, highlight: true },
           { label: 'Team Leads', leads: otherLeads, highlight: false },
         ].filter((section) => section.leads.length > 0)
-      : [{ label: 'My Leads', leads, highlight: true }];
-  const columnCount = isOwnerOrAdmin ? 8 : 7;
+      : [{ label: 'My Leads', leads: visibleRows, highlight: true }];
+  const columnCount = isOwnerOrAdmin ? 7 : 6;
 
   return (
+    <BulkRecordSelection key={`${scopeValue}:${visibleRows.map((lead) => lead.id).join(',')}`} kind="leads" records={visibleRows.map((lead) => ({ id: lead.id, name: lead.companyName || lead.name || lead.email || 'Unnamed Lead' }))}>
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -81,13 +88,15 @@ export default async function LeadsPage({ searchParams }: PageProps) {
           <p className="mt-1 text-sm text-zinc-500">Manage your prospects and potential clients</p>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-          <Link
-            href="/dashboard/leads/new"
-            className="inline-flex items-center gap-2 rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-primary-700"
-          >
-            <Plus className="h-4 w-4" />
-            Add New Lead
-          </Link>
+          {leads.length > 0 && (
+            <Link
+              href="/dashboard/leads/new"
+              className="inline-flex items-center gap-2 rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-primary-700"
+            >
+              <Plus className="h-4 w-4" />
+              Add New Lead
+            </Link>
+          )}
           {isOwnerOrAdmin && hasOtherUsers && (
             <div className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-2 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-gray-600">
               <Link
@@ -112,18 +121,20 @@ export default async function LeadsPage({ searchParams }: PageProps) {
       </div>
 
 
+      <BulkSelectionToolbar />
+
       {/* Mobile Card View */}
       {leads.length === 0 ? (
         <div className="rounded-lg border-2 border-dashed border-zinc-200 bg-white p-12 text-center mt-8">
           <Users className="mx-auto h-12 w-12 text-zinc-400" />
-          <h3 className="mt-4 text-lg font-medium text-zinc-900">No leads yet</h3>
-          <p className="mt-2 text-sm text-zinc-500">Create your first lead to get started.</p>
+          <h3 className="mt-4 text-lg font-medium text-zinc-900">No leads</h3>
+          <p className="mt-2 text-sm text-zinc-500">Click button below to create a lead</p>
           <Link
             href="/dashboard/leads/new"
             className="mt-6 inline-flex items-center gap-2 rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-primary-700"
           >
             <Plus className="h-4 w-4" />
-            Add Your First Lead
+            Add Lead
           </Link>
         </div>
       ) : (
@@ -138,6 +149,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                       key={`${group.label}-${lead.id}`}
                       className={`rounded-lg border p-4 shadow-sm ${group.highlight ? 'border-zinc-200 bg-zinc-50' : 'border-zinc-200 bg-white'}`}
                     >
+                      <div className="mb-3"><BulkSelectRecord id={lead.id} name={lead.companyName || lead.name || lead.email || 'Unnamed Lead'} /></div>
                       <div className="flex justify-between items-start mb-3">
                         <div>
                           <p className="font-medium text-gray-900">{lead.companyName || lead.name || 'Unnamed Lead'}</p>
@@ -242,14 +254,15 @@ export default async function LeadsPage({ searchParams }: PageProps) {
           </div>
           {/* Desktop Table View */}
           <div className="hidden md:block overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm mt-8">
-            <div className="relative max-h-[70vh] overflow-x-auto overflow-y-auto">
-              <table className="w-full min-w-[700px] divide-y divide-zinc-200">
+            <div className="min-w-0">
+              <RecordTable columns={['Select','Name','Website','Status','Source',...(isOwnerOrAdmin ? ['Assigned To'] : []),'Actions']} optional={['Website', 'Source']} className="w-full divide-y divide-zinc-200">
                 <thead className="sticky top-0 z-10 bg-zinc-50">
                     <tr className="divide-x divide-zinc-200">
+                      <th className="w-12 px-4 py-3"><BulkSelectAll /></th>
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-zinc-500 w-[360px]">Name</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Email</th>
+                      
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Website</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Phone</th>
+                      
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Status</th>
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Source</th>
                     {isOwnerOrAdmin && (
@@ -273,21 +286,18 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                           key={lead.id}
                           className={`divide-x divide-gray-200 hover:bg-gray-50 ${group.highlight ? 'bg-zinc-50' : ''}`}
                         >
-                          <td className="px-6 py-4 w-[360px]">
+                          <td className="px-4 py-4"><BulkSelectRecord id={lead.id} name={lead.companyName || lead.name || lead.email || 'Unnamed Lead'} /></td>
+                          <td className="px-6 py-4">
                             <div className="flex flex-col gap-1">
                               <span className="font-semibold text-zinc-900">{lead.companyName || lead.name || 'Unnamed Lead'}</span>
                               {lead.name && lead.companyName && (
                                 <span className="text-xs text-zinc-500">{lead.name}</span>
                               )}
                             </div>
+                          {lead.email && <a className="block break-all text-sm" href={`mailto:${lead.email}`}>{lead.email}</a>}
+                            {lead.phone && <a className="block text-sm" href={`tel:${lead.phone}`}>{lead.phone}</a>}
                           </td>
-                          <td className="px-6 py-4 text-zinc-700">
-                            {lead.email ? (
-                              <a className="text-brand-primary-600 hover:underline" href={`mailto:${lead.email}`}>{lead.email}</a>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
+                          
                           <td className="px-6 py-4 text-zinc-700">
                           {lead.website ? (
                             <div className="flex justify-center">
@@ -304,18 +314,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                             '—'
                           )}
                           </td>
-                              <td className="px-6 py-4 text-zinc-700">
-                                {lead.phone ? (
-                                  <a
-                                    className="text-brand-primary-600 hover:underline whitespace-nowrap"
-                                    href={`tel:${lead.phone}`}
-                                  >
-                                    {lead.phone}
-                                  </a>
-                                ) : (
-                                  '—'
-                                )}
-                              </td>
+                              
                           <td className="px-6 py-4">
                             <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[0.7rem] font-semibold uppercase tracking-[0.15em] border border-amber-200 bg-amber-50 text-amber-700`}>
                               {lead.status || 'new'}
@@ -341,7 +340,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                             >
                               <Eye className="h-4 w-4" aria-hidden="true" />
                             </Link>
-                            <DeleteLeadButton
+                            <details><summary>More actions</summary><div className="flex flex-wrap gap-2 py-2"><DeleteLeadButton
                               leadId={lead.id}
                               leadName={lead.companyName || lead.name}
                               disabled={!!lead.clientId}
@@ -363,14 +362,14 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
                                 </svg>
                               </button>
-                            </form>
+                            </form></div></details>
                           </td>
                         </tr>
                       ))}
                     </Fragment>
                   ))}
                 </tbody>
-              </table>
+              </RecordTable>
             </div>
           </div>
         </>
@@ -379,6 +378,8 @@ export default async function LeadsPage({ searchParams }: PageProps) {
       <div className="mt-8">
         <LeadCsvTools />
       </div>
+      <QueryPagination range={range} />
     </div>
+    </BulkRecordSelection>
   );
 }

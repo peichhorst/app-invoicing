@@ -1,7 +1,7 @@
+import { resolveInvoiceFeeMode } from '@/lib/invoice-fees';
 import Link from 'next/link';
 import prisma from '@/lib/prisma';
-import { describePlan, ensureTrialState } from '@/lib/plan';
-import type { Company } from '@prisma/client';
+import { InvoiceStatus } from '@prisma/client';
 import type { CSSProperties } from 'react';
 import SignProposalAction from './SignProposalAction';
 import SignatureBlock from '@/components/invoicing/SignatureBlock';
@@ -11,12 +11,23 @@ import LineItemsTable from '@/components/invoicing/shared/LineItemsTable';
 import TotalsSection from '@/components/invoicing/shared/TotalsSection';
 import PaymentTermsFooter from '@/components/invoicing/shared/PaymentTermsFooter';
 import { resolveInvoicePaymentMethods } from '@/lib/invoice-presentation';
+import { getInvoiceDisplayTotals, getInvoiceLineDisplayAmount } from '@/lib/invoice-display';
+import { getInvoiceStatusLabel } from '@/lib/invoice-status';
 import ProposalSignatureForm from './ProposalSignatureForm';
+import { buildProposalPartyAddress, resolveProposalParty } from '@/lib/proposal-party';
 
 type ViewInvoicePageProps = {
   params: Promise<{ slug?: string }>;
   searchParams?: Promise<{ slug?: string | string[] }>;
 };
+
+function isMissingRecurringFeeColumnError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const maybeCode = (error as { code?: unknown }).code;
+  if (maybeCode === 'P2022') return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('stripeFeeResponsibility');
+}
 
 const isUsableOfficialPdfUrl = (value?: string | null) => {
   if (!value) return false;
@@ -78,54 +89,171 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
     );
   }
 
-  const invoice = await prisma.invoice.findFirst({
-    where: { shortCode: slug },
-    include: {
-      items: { orderBy: { createdAt: 'asc' } },
-      client: { include: { portalUser: true } },
-      user: true,
+  const invoiceWhere = { shortCode: slug, status: { notIn: [InvoiceStatus.VOID, InvoiceStatus.DRAFT] } };
+  const invoiceBaseSelect = {
+    id: true,
+    shortCode: true,
+    invoiceNumber: true,
+    title: true,
+    notes: true,
+    issueDate: true,
+    dueDate: true,
+    paidAt: true,
+    updatedAt: true,
+    status: true,
+    sentCount: true,
+    recurring: true,
+    currency: true,
+    total: true,
+    subTotal: true,
+    taxAmount: true,
+    amountPaid: true,
+    pdfUrl: true,
+    items: {
+      orderBy: { createdAt: 'asc' as const },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        quantity: true,
+        unitPrice: true,
+        taxRate: true,
+        total: true,
+      },
     },
-  });
+    client: {
+      select: {
+        contactName: true,
+        companyName: true,
+        email: true,
+        portalUser: {
+          select: {
+            portalToken: true,
+          },
+        },
+      },
+    },
+  } as const;
+  let invoice: any = null;
+  try {
+    invoice = await prisma.invoice.findFirst({
+      where: invoiceWhere,
+      select: {
+        ...invoiceBaseSelect,
+        recurringParent: { select: { stripeFeeResponsibility: true } },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            companyName: true,
+            mailToAddressEnabled: true,
+            mailToAddressTo: true,
+            stripeAccountId: true,
+            stripePublishableKey: true,
+            venmoHandle: true,
+            zelleHandle: true,
+            company: {
+              select: {
+                mailToAddressEnabled: true,
+                mailToAddressTo: true,
+                name: true,
+                logoUrl: true,
+                email: true,
+                phone: true,
+                addressLine1: true,
+                addressLine2: true,
+                city: true,
+                state: true,
+                postalCode: true,
+                country: true,
+                stripeAccountId: true,
+                stripePublishableKey: true,
+                venmoHandle: true,
+                zelleHandle: true,
+                customPaymentInstructions: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  } catch (error) {
+    if (!isMissingRecurringFeeColumnError(error)) {
+      throw error;
+    }
+    invoice = await prisma.invoice.findFirst({
+      where: invoiceWhere,
+      select: {
+        ...invoiceBaseSelect,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            companyName: true,
+            mailToAddressEnabled: true,
+            mailToAddressTo: true,
+            stripeAccountId: true,
+            stripePublishableKey: true,
+            venmoHandle: true,
+            zelleHandle: true,
+            company: {
+              select: {
+                mailToAddressEnabled: true,
+                mailToAddressTo: true,
+                name: true,
+                logoUrl: true,
+                email: true,
+                phone: true,
+                addressLine1: true,
+                addressLine2: true,
+                city: true,
+                state: true,
+                postalCode: true,
+                country: true,
+                stripeAccountId: true,
+                stripePublishableKey: true,
+                venmoHandle: true,
+                zelleHandle: true,
+                customPaymentInstructions: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  }
   
   if (!invoice) {
     return await renderProposalView(slug);
   }
 
-  const currencyFormatter = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: invoice.currency ?? 'USD',
-  });
-  const canonicalUser = await ensureTrialState(invoice.user);
-  type InvoiceUser = typeof canonicalUser & { company?: Company | null };
-  const plan = describePlan(canonicalUser);
-  const hasStripeConfig = Boolean(
-    (canonicalUser.company?.stripePublishableKey ?? canonicalUser.stripePublishableKey) &&
-      (canonicalUser.company?.stripeAccountId ?? canonicalUser.stripeAccountId)
-  );
-  const alwaysPro = process.env.NEXT_PUBLIC_ALWAYS_PRO === 'true';
-  const payOnlineEnabled = (plan.effectiveTier === 'PRO' && hasStripeConfig) || alwaysPro;
   const portalToken = invoice.client?.portalUser?.portalToken;
   const shortCode = invoice.shortCode ?? slug;
-  const issuedOn = invoice.issueDate ? new Date(invoice.issueDate).toLocaleDateString() : '—';
-  const dueOn = invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : '—';
   const isPaid = invoice.status === 'PAID';
-  const paidOn = invoice.updatedAt ? new Date(invoice.updatedAt).toLocaleDateString() : null;
-  const appBase = process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app';
-  const invoiceUser = canonicalUser as InvoiceUser;
-  const brandStyle = buildBrandStyle(invoiceUser.company?.primaryColor ?? null);
-  const paymentMethods = resolveInvoicePaymentMethods(invoiceUser, { invoiceId: invoice.id, appBase });
-  const payOnlineAvailable = (payOnlineEnabled && paymentMethods.payOnlineEnabled) && !isPaid;
+  const paidOn = invoice.paidAt || invoice.updatedAt
+    ? new Date(invoice.paidAt ?? invoice.updatedAt).toLocaleDateString()
+    : null;
+  const appBase = process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app';
+  const invoiceUser = invoice.user;
+  const brandStyle = buildBrandStyle(null);
+  const recurringApplyStripeFee = resolveInvoiceFeeMode(invoice, invoiceUser?.company) === 'client_pays';
+  const paymentMethods = resolveInvoicePaymentMethods(invoiceUser, {
+    invoiceId: invoice.id,
+    appBase,
+    applyStripeFeeOverride: recurringApplyStripeFee,
+  });
+  const payOnlineAvailable = paymentMethods.payOnlineEnabled && !isPaid;
   const payLink = paymentMethods.payLink;
   const venmoLink = paymentMethods.venmoHandle
     ? `https://venmo.com/${paymentMethods.venmoHandle.replace(/^@/, '')}`
     : null;
   const mailToLines = (paymentMethods.checkToLines ?? []).filter((line) => line.trim().length > 0);
   const showMailBlock = Boolean(paymentMethods.checkEnabled) && mailToLines.length > 0;
-  const totals = {
-    subtotal: invoice.subTotal ?? 0,
-    tax: invoice.taxAmount ?? 0,
-    total: invoice.total ?? 0,
-  };
+  const totals = getInvoiceDisplayTotals(invoice);
 
   const invoiceClient = invoice.client;
 
@@ -142,7 +270,7 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
                   isPaid ? 'bg-green-600 text-white' : 'bg-yellow-100 text-yellow-700'
                 }`}
               >
-                {isPaid ? 'PAID' : invoice.status}
+                {isPaid ? 'PAID' : getInvoiceStatusLabel(invoice.status, invoice.sentCount)}
               </p>
             </div>
             <div className="text-right text-sm text-gray-600">
@@ -174,6 +302,7 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
               address: undefined,
             }}
             documentNumber={invoice.invoiceNumber}
+            documentTitle={invoice.title || undefined}
             documentDate={invoice.issueDate ? new Date(invoice.issueDate) : undefined}
             dueDate={invoice.dueDate ? new Date(invoice.dueDate) : undefined}
             documentType="invoice"
@@ -185,7 +314,7 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
               description: item.name + (item.description ? `\n${item.description}` : ''),
               quantity: Number(item.quantity) || 0,
               rate: Number(item.unitPrice) || 0,
-              amount: Number(item.total ?? (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)),
+              amount: getInvoiceLineDisplayAmount(item),
             }))}
           />
 
@@ -199,22 +328,22 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
 
           {/* Payment Terms Footer Component */}
           <PaymentTermsFooter
-            paymentTerms={invoice.notes || undefined}
-            dueDate={invoice.dueDate ? new Date(invoice.dueDate) : undefined}
+            notes={invoice.notes?.trim() ? invoice.notes : 'No notes added.'}
             documentType="invoice"
           />
 
           {/* Invoice-Specific Payment Methods */}
-          {(showMailBlock || venmoLink || paymentMethods.zelleHandle) && (
+          {!isPaid && (showMailBlock || venmoLink || paymentMethods.zelleHandle || paymentMethods.customInstructions) && (
             <div className="space-y-4 rounded-lg border border-brand-primary-200 bg-brand-primary-50 p-6">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-brand-primary-900">
                 Payment Methods
               </h3>
+              {paymentMethods.customInstructions && <p className="whitespace-pre-wrap break-words text-sm text-gray-700">{paymentMethods.customInstructions}</p>}
               {showMailBlock && (
                 <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Mail Check To:</p>
+                  <p className="text-sm font-semibold text-gray-900">Make checks payable to {mailToLines[0]}.</p>
                   <div className="text-sm text-gray-700">
-                    {mailToLines.map((line) => (
+                    {mailToLines.slice(1).map((line) => (
                       <p key={line}>{line}</p>
                     ))}
                   </div>
@@ -249,7 +378,7 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
                 ← Back to portal
               </Link>
             )}
-            {isUsableOfficialPdfUrl(invoice.pdfUrl) ? (
+            {!isPaid && isUsableOfficialPdfUrl(invoice.pdfUrl) ? (
               <a
                 href={invoice.pdfUrl}
                 target="_blank"
@@ -286,6 +415,7 @@ async function renderProposalView(slug: string) {
     where: { id: slug },
     include: {
       client: true,
+      lead: true,
       user: { include: { company: true } },
     },
   });
@@ -319,13 +449,8 @@ async function renderProposalView(slug: string) {
     total: Number(proposal.total) || subtotal + taxAmount,
   };
   const currency = proposal.currency || 'USD';
+  const proposalParty = resolveProposalParty(proposal);
   const companyContact = proposal.user;
-  const companyPostal = [
-    companyContact?.company?.addressLine1,
-    companyContact?.company?.addressLine2,
-  ]
-    .filter(Boolean)
-    .join('\n');
   const companyInfo = {
     name:
       companyContact?.company?.name ||
@@ -351,10 +476,10 @@ async function renderProposalView(slug: string) {
   };
   const brandStyle = buildBrandStyle(companyContact?.company?.primaryColor ?? null);
   const clientInfo = {
-    name: proposal.client?.contactName || '',
-    companyName: proposal.client?.companyName || undefined,
-    email: proposal.client?.email || undefined,
-    address: undefined,
+    name: proposalParty.contactName || '',
+    companyName: proposalParty.companyName || undefined,
+    email: proposalParty.email || undefined,
+    address: buildProposalPartyAddress(proposalParty) || undefined,
   };
   const status = proposal.status ?? 'UNKNOWN';
   const isSigned = ['SIGNED', 'COMPLETED'].includes(status);
@@ -438,14 +563,14 @@ async function renderProposalView(slug: string) {
           <ProposalSignatureForm
             proposalId={proposal.id}
             initialStatus={status}
-            clientName={clientInfo.name || clientInfo.companyName || ''}
+            clientName={proposalParty.displayName}
             signatureUrl={proposal.signatureUrl}
-            signerName={clientInfo.name || clientInfo.companyName || ''}
+            signerName={proposalParty.displayName}
             documentType={proposal.type}
           />
           {isSigned && (
             <SignatureBlock
-              signedBy={proposal.client.contactName || proposal.client.companyName}
+              signedBy={proposalParty.displayName}
               signedAt={proposal.signedAt}
               signatureUrl={proposal.signatureUrl}
             />

@@ -12,9 +12,7 @@ import { Logo } from '@/components/Logo';
 import { LiveDateTime } from '@/components/LiveDateTime';
 import { UnreadMessagesSection } from '@/components/UnreadMessagesSection';
 import { QuickActions } from '@/components/QuickActions';
-import EchoThreadSearch from '@/components/EchoThreadSearch';
 import type { RevenueDebugData } from '@/types/revenue';
-import { normalizeSlug } from './scheduling/helpers';
 import { AppointmentScheduleTable } from '@/components/AppointmentScheduleTable';
 import {
   Users,
@@ -30,6 +28,7 @@ import {
   Calendar,
   UserPlus,
   User,
+  Search,
 } from 'lucide-react';
 
 type StripeCheckedUser = { stripeSubscriptionCheckError?: string };
@@ -45,7 +44,8 @@ const formatPlanDate = (value?: Date | string | null) => {
 
 const navItems = [
   { label: 'Settings', href: '/dashboard/settings', icon: Settings },
-  { label: 'Scheduling', href: '/dashboard/scheduling', icon: Calendar },
+  { label: 'Appointments', href: '/dashboard/appointments', icon: Calendar },
+  { label: 'Opportunities', href: '/dashboard/opportunities', icon: Search },
   { label: 'Leads', href: '/dashboard/leads', icon: UserPlus },
   { label: 'Clients', href: '/dashboard/clients', icon: Users },
   {
@@ -120,9 +120,7 @@ export default async function Page() {
     }
   } catch {}
   const companyLabel = hydratedUser?.company?.name ?? hydratedUser?.companyName ?? 'Personal account';
-  const schedulingUserSlug = normalizeSlug(
-    hydratedUser?.name ?? hydratedUser?.companyName ?? hydratedUser?.email ?? ''
-  ) || hydratedUser?.id || '';
+  const schedulingUserSlug = hydratedUser?.id || '';
   const companyLogoUrl = hydratedUser?.company?.logoUrl?.trim() ? hydratedUser.company.logoUrl : null;
   const companyIconUrl = hydratedUser?.company?.iconUrl?.trim() ? hydratedUser.company.iconUrl : null;
   const planLabel = plan
@@ -360,16 +358,14 @@ export default async function Page() {
           <LeadsClientsSummary companyId={hydratedUser?.company?.id} totalRevenueDebug={totalRevenueDebug} />
 
 
-          {/* Appointments section (same action-capable table as Scheduling page) */}
+          {/* Appointments section (same action-capable table as Appointments page) */}
           <AppointmentScheduleTable
+            initialNow={Date.now()}
             bookings={bookings}
             timezone={hydratedUser?.timezone ?? 'UTC'}
             userSlug={schedulingUserSlug}
             canCancel
           />
-
-          <EchoThreadSearch />
-
           <div className="space-y-8">
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 md:hidden">

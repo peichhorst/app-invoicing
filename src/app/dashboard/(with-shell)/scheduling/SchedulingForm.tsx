@@ -1,8 +1,9 @@
 'use client';
-import { useTransition, useState, useMemo } from 'react';
+import { useTransition, useState, useMemo, type ReactNode } from 'react';
 import { daysOfWeek } from './helpers';
-import { postAvailability, type AvailabilityEntry } from './actions';
-import { Copy, Check, AlertCircle, ChevronDown } from 'lucide-react';
+import { postAvailability, postMeetingDuration, type AvailabilityEntry } from './actions';
+import { Check, AlertCircle } from 'lucide-react';
+import { SchedulingShareEmbedSection } from '@/components/SchedulingShareEmbedSection';
 
 type SchedulingFormProps = {
   availability: AvailabilityEntry[];
@@ -21,9 +22,16 @@ type SchedulingFormProps = {
   userId?: string | null;
   isOnboarding?: boolean;
   timezone?: string;
+  compactInnerSectionHeadings?: boolean;
+  googleCalendarSyncSlot?: ReactNode;
+  disableOuterShadow?: boolean;
+  autoSaveMeetingDuration?: boolean;
 };
 
 type MeetingType = 'phone' | 'video' | 'inPerson';
+const MEETING_DURATION_OPTIONS = [15, 30, 45, 60, 90, 120];
+const MIN_CUSTOM_MEETING_DURATION = 5;
+const MAX_CUSTOM_MEETING_DURATION = 480;
 
 export function SchedulingForm({
   availability,
@@ -38,10 +46,19 @@ export function SchedulingForm({
   userId,
   isOnboarding = false,
   timezone = 'UTC',
+  compactInnerSectionHeadings = false,
+  googleCalendarSyncSlot,
+  disableOuterShadow = false,
+  autoSaveMeetingDuration = false,
 }: SchedulingFormProps) {
+  const outerHeading = heading?.trim() || 'Scheduling';
+  void userId;
   const availabilityMap = new Map(availability.map((entry) => [entry.dayOfWeek, entry]));
-  const bannerHeadingClass =
+  const outerBannerHeadingClass =
     'text-xl font-bold uppercase tracking-[0.3em] bg-brand-primary-600 text-[var(--color-brand-contrast)] px-4 py-2 text-center';
+  const innerHeadingClass = compactInnerSectionHeadings
+    ? 'text-sm font-semibold uppercase tracking-[0.25em] text-brand-primary-700'
+    : 'text-xl font-bold uppercase tracking-[0.3em] bg-brand-primary-600 text-[var(--color-brand-contrast)] px-4 py-2 text-center';
   const [activeDays, setActiveDays] = useState<Record<number, boolean>>(() => {
     const next: Record<number, boolean> = {};
     for (const { value } of daysOfWeek) {
@@ -50,7 +67,21 @@ export function SchedulingForm({
     return next;
   });
   const [isPending, startTransition] = useTransition();
+  const [isDurationPending, startDurationTransition] = useTransition();
   const [saved, setSaved] = useState(false);
+  const [durationSaved, setDurationSaved] = useState(false);
+  const [meetingDuration, setMeetingDuration] = useState<number>(() => {
+    const active = availability.find((entry) => entry.isActive && Number.isFinite(entry.duration) && entry.duration > 0);
+    if (active) return active.duration;
+    const fallback = availability.find((entry) => Number.isFinite(entry.duration) && entry.duration > 0);
+    return fallback?.duration ?? 30;
+  });
+  const [customMeetingDuration, setCustomMeetingDuration] = useState<string>(() => {
+    const active = availability.find((entry) => entry.isActive && Number.isFinite(entry.duration) && entry.duration > 0);
+    const fallback = availability.find((entry) => Number.isFinite(entry.duration) && entry.duration > 0);
+    const initialDuration = active?.duration ?? fallback?.duration ?? 30;
+    return String(initialDuration);
+  });
   
   // Meeting type states
   const [enablePhone, setEnablePhone] = useState(initialMeetingTypes.enablePhone ?? true);
@@ -58,11 +89,10 @@ export function SchedulingForm({
   const [enableInPerson, setEnableInPerson] = useState(initialMeetingTypes.enableInPerson ?? false);
   
   // UI states
-  const [copied, setCopied] = useState(false);
-  const [copiedBookingLink, setCopiedBookingLink] = useState(false);
   const [savingType, setSavingType] = useState<MeetingType | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [availabilityAccordionOpen, setAvailabilityAccordionOpen] = useState(false);
+  const [durationError, setDurationError] = useState<string | null>(null);
+  const usesCustomMeetingDuration = !MEETING_DURATION_OPTIONS.includes(meetingDuration);
 
   const hasAnyActiveDay = useMemo(
     () => Object.values(activeDays).some(Boolean),
@@ -82,32 +112,6 @@ export function SchedulingForm({
         }),
     [activeDays, availabilityMap]
   );
-
-  const handleCopyEmbed = async () => {
-    if (!computedEmbedSnippet) return;
-    try {
-      await navigator.clipboard.writeText(computedEmbedSnippet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
-      setError('Failed to copy to clipboard');
-      setTimeout(() => setError(null), 3000);
-    }
-  };
-
-  const handleCopyBookingLink = async () => {
-    if (!bookingLink) return;
-    try {
-      await navigator.clipboard.writeText(bookingLink);
-      setCopiedBookingLink(true);
-      setTimeout(() => setCopiedBookingLink(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy booking link:', err);
-      setError('Failed to copy booking link');
-      setTimeout(() => setError(null), 3000);
-    }
-  };
 
   const handleMeetingTypeChange = async (type: MeetingType, enabled: boolean) => {
     // Store previous state for rollback
@@ -154,23 +158,229 @@ export function SchedulingForm({
     }
   };
 
-  const computedEmbedSnippet = useMemo(() => {
-    if (!embedSnippet || !userId) return embedSnippet;
-    
-    const enabledTypes: string[] = [];
-    if (enablePhone) enabledTypes.push('phone');
-    if (enableVideo) enabledTypes.push('video');
-    if (enableInPerson) enabledTypes.push('inperson');
-    
-    const typesString = enabledTypes.length > 0 
-      ? enabledTypes.join(',') 
-      : 'phone,video,inperson';
-    
-    return embedSnippet.replace(
-      /data-type="[^"]*"/,
-      `data-type="${typesString}"`
-    );
-  }, [embedSnippet, userId, enablePhone, enableVideo, enableInPerson]);
+  const computedEmbedSnippet = useMemo(() => embedSnippet, [embedSnippet]);
+  const googleCalendarSyncSection = googleCalendarSyncSlot ? (
+    <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm">
+      <h3 className={compactInnerSectionHeadings ? innerHeadingClass : `${innerHeadingClass} rounded-xl`}>
+        Google Calendar Sync
+      </h3>
+      {googleCalendarSyncSlot}
+    </div>
+  ) : null;
+  const meetingDurationSection = (
+    <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm">
+      <h3 className={compactInnerSectionHeadings ? innerHeadingClass : `${innerHeadingClass} rounded-xl`}>
+        Meeting Duration
+      </h3>
+      <div className="space-y-2">
+        <input type="hidden" name="meeting-duration" value={meetingDuration} />
+        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
+          {MEETING_DURATION_OPTIONS.map((durationOption) => {
+            const isSelected = meetingDuration === durationOption;
+            return (
+              <button
+                key={durationOption}
+                type="button"
+                onClick={() => handleMeetingDurationSelect(durationOption)}
+                className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+                  isSelected
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                    : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300'
+                }`}
+                aria-pressed={isSelected}
+              >
+                {durationOption}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={applyCustomMeetingDuration}
+            className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+              usesCustomMeetingDuration
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300'
+            }`}
+            aria-pressed={usesCustomMeetingDuration}
+          >
+            {usesCustomMeetingDuration ? `${meetingDuration} min` : 'Custom'}
+          </button>
+        </div>
+        <div className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">
+                Custom minutes
+              </label>
+              <input
+                type="number"
+                min={MIN_CUSTOM_MEETING_DURATION}
+                max={MAX_CUSTOM_MEETING_DURATION}
+                step={5}
+                inputMode="numeric"
+                value={customMeetingDuration}
+                onChange={(event) => {
+                  setCustomMeetingDuration(event.target.value);
+                  setDurationSaved(false);
+                  setDurationError(null);
+                }}
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-primary-600 focus:outline-none focus:ring-2 focus:ring-brand-primary-100 sm:w-36"
+                placeholder="75"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={applyCustomMeetingDuration}
+              disabled={isDurationPending}
+              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 transition hover:border-zinc-400 disabled:opacity-60"
+            >
+              Apply custom
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-zinc-500">Use any whole number of minutes from 5 to 480.</p>
+        </div>
+        <p className="text-xs text-zinc-500">
+          This applies to all available days.
+          {autoSaveMeetingDuration ? ' Changes save automatically.' : ''}
+        </p>
+        {isDurationPending && (
+          <p className="text-xs font-semibold text-zinc-500">Saving meeting duration...</p>
+        )}
+        {durationSaved && !isDurationPending && (
+          <p className="text-xs font-semibold text-green-600">Meeting duration saved.</p>
+        )}
+        {durationError && (
+          <p className="text-xs font-semibold text-rose-600">{durationError}</p>
+        )}
+      </div>
+    </div>
+  );
+  const availabilitySection = (
+    <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm">
+      <h3 id="availability-settings" className={compactInnerSectionHeadings ? innerHeadingClass : `${innerHeadingClass} rounded-xl`}>
+        Availability
+      </h3>
+      {daysOfWeek.map(({ label, value }) => {
+        const saved = availabilityMap.get(value);
+        const isDayActive = Boolean(activeDays[value]);
+        return (
+          <div
+            key={value}
+            className={`space-y-3 rounded-xl border px-3 py-3 ${
+              isDayActive
+                ? 'border-emerald-200 bg-emerald-50'
+                : 'border-pink-200 bg-pink-50'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-white/70 pb-2">
+              <h3 className="text-sm font-semibold text-zinc-900">{label}</h3>
+              <label className="flex items-center gap-1 text-xs uppercase tracking-[0.3em] text-zinc-500">
+                <input
+                  type="checkbox"
+                  name={`active-${value}`}
+                  checked={isDayActive}
+                  onChange={(event) =>
+                    setActiveDays((prev) => ({ ...prev, [value]: event.target.checked }))
+                  }
+                  aria-label={`Mark ${label} as available`}
+                />
+                Available
+              </label>
+            </div>
+            {isDayActive && (
+              <div className="grid gap-3 md:grid-cols-3 text-xs text-zinc-500">
+                <div className="grid gap-1">
+                  <label htmlFor={`start-${value}`} className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">Start</label>
+                  <input
+                    id={`start-${value}`}
+                    name={`start-${value}`}
+                    type="time"
+                    defaultValue={saved?.startTime ?? '09:00'}
+                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100"
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <label htmlFor={`end-${value}`} className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">End</label>
+                  <input
+                    id={`end-${value}`}
+                    name={`end-${value}`}
+                    type="time"
+                    defaultValue={saved?.endTime ?? '17:00'}
+                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100"
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <label htmlFor={`buffer-${value}`} className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">Buffer (min)</label>
+                  <input
+                    id={`buffer-${value}`}
+                    name={`buffer-${value}`}
+                    type="number"
+                    min={0}
+                    step={5}
+                    defaultValue={saved?.buffer ?? 0}
+                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+  const shareAndEmbedSection = (
+    <SchedulingShareEmbedSection
+      bookingLink={bookingLink}
+      embedSnippet={computedEmbedSnippet}
+      showBookingLink={showBookingLink}
+      showEmbedSnippet={showEmbedSnippet}
+      hasAnyActiveDay={hasAnyActiveDay}
+      activeDaySummaries={activeDaySummaries}
+      compactInnerSectionHeadings={compactInnerSectionHeadings}
+    />
+  );
+  function saveMeetingDuration(durationValue: number) {
+    if (!autoSaveMeetingDuration) return;
+
+    startDurationTransition(async () => {
+      try {
+        await postMeetingDuration(durationValue);
+        setDurationSaved(true);
+        setTimeout(() => setDurationSaved(false), 2000);
+      } catch (err) {
+        console.error('Failed to save meeting duration:', err);
+        setDurationError('Failed to save meeting duration. Please try again.');
+        setTimeout(() => setDurationError(null), 5000);
+      }
+    });
+  }
+
+  function handleMeetingDurationSelect(durationOption: number) {
+    if (meetingDuration === durationOption) return;
+    setMeetingDuration(durationOption);
+    setCustomMeetingDuration(String(durationOption));
+    setDurationSaved(false);
+    setDurationError(null);
+    saveMeetingDuration(durationOption);
+  }
+
+  function applyCustomMeetingDuration() {
+    const parsedValue = Number(customMeetingDuration);
+    if (!Number.isFinite(parsedValue) || !Number.isInteger(parsedValue)) {
+      setDurationError('Enter a whole number of minutes.');
+      return;
+    }
+    if (parsedValue < MIN_CUSTOM_MEETING_DURATION || parsedValue > MAX_CUSTOM_MEETING_DURATION) {
+      setDurationError(`Custom duration must be between ${MIN_CUSTOM_MEETING_DURATION} and ${MAX_CUSTOM_MEETING_DURATION} minutes.`);
+      return;
+    }
+
+    setMeetingDuration(parsedValue);
+    setCustomMeetingDuration(String(parsedValue));
+    setDurationSaved(false);
+    setDurationError(null);
+    saveMeetingDuration(parsedValue);
+  }
 
   return (
     <form
@@ -185,10 +395,10 @@ export function SchedulingForm({
           setTimeout(() => setSaved(false), 2000);
         });
       }}
-      className="rounded-2xl border border-brand-primary-600 bg-white shadow-sm"
+      className={`rounded-2xl border border-brand-primary-600 bg-white ${disableOuterShadow ? '' : 'shadow-sm'}`}
     >
-      <h2 className={`${bannerHeadingClass} rounded-t-2xl`}>
-        Booking Settings
+      <h2 className={`${outerBannerHeadingClass} rounded-t-2xl`}>
+        {outerHeading}
       </h2>
       <div className="space-y-6 p-6">
 
@@ -207,136 +417,17 @@ export function SchedulingForm({
         </div>
       )}
 
-      {/* Share & Embed */}
-      {(showBookingLink || showEmbedSnippet) && (
-        <div
-          className={`space-y-3 rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm ${
-            hasAnyActiveDay ? '' : 'opacity-60'
-          }`}
-          aria-disabled={!hasAnyActiveDay}
-        >
-          <h3 className={`${bannerHeadingClass} rounded-xl`}>
-            Share & Embed
-          </h3>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-zinc-500">
-                Share your booking page or embed the scheduler on your site.
-              </p>
-              {!hasAnyActiveDay && (
-                <p className="mt-1 text-xs font-medium text-amber-700">
-                  Select at least one availability day to enable share and embed.
-                </p>
-              )}
-            </div>
-          </div>
-
-          {activeDaySummaries.length > 0 && (
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50">
-              <button
-                type="button"
-                onClick={() => setAvailabilityAccordionOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between px-3 py-2 text-left"
-              >
-                <span className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-600">
-                  Availability slots ({activeDaySummaries.length})
-                </span>
-                <ChevronDown
-                  className={`h-4 w-4 text-zinc-500 transition-transform ${
-                    availabilityAccordionOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-              {availabilityAccordionOpen && (
-                <div className="border-t border-zinc-200 px-3 py-2">
-                  <ul className="space-y-1 text-xs text-zinc-700">
-                    {activeDaySummaries.map((summary) => (
-                      <li key={summary}>{summary}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-
-          {showBookingLink && bookingLink && (
-            <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-brand-primary-700">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  Public booking link:
-                  <a
-                    className={`ml-1 font-mono underline ${hasAnyActiveDay ? '' : 'pointer-events-none opacity-60'}`}
-                    href={bookingLink}
-                    target={hasAnyActiveDay ? '_blank' : undefined}
-                    rel={hasAnyActiveDay ? 'noreferrer' : undefined}
-                  >
-                    {bookingLink}
-                  </a>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyBookingLink}
-                  disabled={!hasAnyActiveDay}
-                  className="inline-flex items-center gap-2 rounded-lg border border-brand-primary-300 bg-brand-primary-600 px-3 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:border-brand-primary-600 hover:bg-brand-primary-700 disabled:cursor-not-allowed disabled:border-zinc-200 disabled:bg-zinc-300 disabled:text-zinc-600"
-                >
-                  {copiedBookingLink ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      Copy
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {showEmbedSnippet && computedEmbedSnippet && (
-            <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-zinc-500">
-                    Paste this snippet onto your site.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyEmbed}
-                  disabled={!hasAnyActiveDay}
-                  className="rounded-lg border border-brand-primary-300 bg-brand-primary-600 px-3 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:border-brand-primary-600 hover:bg-brand-primary-700 flex items-center gap-2 disabled:cursor-not-allowed disabled:border-zinc-200 disabled:bg-zinc-300 disabled:text-zinc-600"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      Copy
-                    </>
-                  )}
-                </button>
-              </div>
-              <div className="rounded-lg bg-zinc-900/5 px-3 py-2 text-xs text-zinc-600">
-                <code className="whitespace-pre-wrap block font-mono">{computedEmbedSnippet}</code>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {!isOnboarding && shareAndEmbedSection}
+      {!isOnboarding && googleCalendarSyncSection}
 
       {/* Meeting Types Cards */}
-      <div className="space-y-3">
+      <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white/90 p-4 shadow-sm">
         <div>
-          <h3 className={`${bannerHeadingClass} rounded-xl`}>
+          <h3 className={compactInnerSectionHeadings ? innerHeadingClass : `${innerHeadingClass} rounded-xl`}>
             Meeting Types
           </h3>
           <p className="text-sm text-zinc-500">Select which meeting types clients can book with you.</p>
+          
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           {/* Phone Call Button */}
@@ -468,86 +559,8 @@ export function SchedulingForm({
         </div>
       </div>
 
-   
-
-      {/* Availability Section */}
-      <h3 className={`${bannerHeadingClass} rounded-xl`}>
-        Availability
-      </h3>
-      {daysOfWeek.map(({ label, value }) => {
-        const saved = availabilityMap.get(value);
-        const isDayActive = Boolean(activeDays[value]);
-        return (
-          <div
-            key={value}
-            className="space-y-3 border-b border-zinc-100 pb-3 last:border-none last:pb-0"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-zinc-900">{label}</h3>
-              <label className="flex items-center gap-1 text-xs uppercase tracking-[0.3em] text-zinc-500">
-                <input 
-                  type="checkbox" 
-                  name={`active-${value}`} 
-                  checked={isDayActive}
-                  onChange={(event) =>
-                    setActiveDays((prev) => ({ ...prev, [value]: event.target.checked }))
-                  }
-                  aria-label={`Mark ${label} as available`}
-                />
-                Available
-              </label>
-            </div>
-            {isDayActive && (
-              <div className="grid gap-3 md:grid-cols-4 text-xs text-zinc-500">
-                <div className="grid gap-1">
-                  <label htmlFor={`start-${value}`} className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">Start</label>
-                  <input
-                    id={`start-${value}`}
-                    name={`start-${value}`}
-                    type="time"
-                    defaultValue={saved?.startTime ?? '09:00'}
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100"
-                  />
-                </div>
-                <div className="grid gap-1">
-                  <label htmlFor={`end-${value}`} className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">End</label>
-                  <input
-                    id={`end-${value}`}
-                    name={`end-${value}`}
-                    type="time"
-                    defaultValue={saved?.endTime ?? '17:00'}
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100"
-                  />
-                </div>
-                <div className="grid gap-1">
-                  <label htmlFor={`duration-${value}`} className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">Duration (min)</label>
-                  <input
-                    id={`duration-${value}`}
-                    name={`duration-${value}`}
-                    type="number"
-                    min={15}
-                    step={5}
-                    defaultValue={saved?.duration ?? 30}
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100"
-                  />
-                </div>
-                <div className="grid gap-1">
-                  <label htmlFor={`buffer-${value}`} className="text-[10px] uppercase tracking-[0.3em] text-zinc-500">Buffer (min)</label>
-                  <input
-                    id={`buffer-${value}`}
-                    name={`buffer-${value}`}
-                    type="number"
-                    min={0}
-                    step={5}
-                    defaultValue={saved?.buffer ?? 0}
-                    className="rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700 focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      })}
+      {isOnboarding ? availabilitySection : meetingDurationSection}
+      {isOnboarding ? meetingDurationSection : availabilitySection}
 
       <div className="flex flex-col items-end gap-2">
         <button
@@ -566,6 +579,8 @@ export function SchedulingForm({
           </span>
         )}
       </div>
+
+      {isOnboarding && googleCalendarSyncSection}
 
       </div>
     </form>

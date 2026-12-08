@@ -1,3 +1,6 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
 // src/app/dashboard/recurring/page.tsx
 import Link from 'next/link';
 import { Download, Plus, CreditCard, Repeat } from 'lucide-react';
@@ -36,7 +39,7 @@ const formatCurrency = (value: string | number, currency = 'USD') => {
   return formatter.format(Number(value));
 };
 
-export default async function RecurringPage() {
+export default async function RecurringPage({ searchParams }: { searchParams?: Promise<ListQuery> }) {
   const user = await getCurrentUser();
   if (!user) {
     return <div className="p-6 text-sm text-red-600">Unauthorized</div>;
@@ -77,6 +80,8 @@ export default async function RecurringPage() {
     paidRecurringRows.map((row) => row.recurringParentId).filter((id): id is string => Boolean(id))
   );
 
+  const range = queryWindow(recurringInvoices.length, await searchParams);
+  const visibleRows = recurringInvoices.slice(range.start, range.end);
   return (
     <div className="min-h-screen bg-gray-50 px-4 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-6 p-6">
@@ -104,7 +109,7 @@ export default async function RecurringPage() {
           <>
             {/* Mobile Card View */}
             <div className="space-y-4 md:hidden">
-              {recurringInvoices.map((invoice) => {
+              {visibleRows.map((invoice) => {
                 const displayStatus = resolveDisplayStatus(
                   invoice.status,
                   invoice.firstPaidAt,
@@ -177,8 +182,8 @@ export default async function RecurringPage() {
 
             {/* Desktop Table View */}
             <div className="hidden md:block rounded-2xl border border-zinc-200 bg-white shadow-sm">
-              <div className="relative max-h-[70vh] overflow-x-auto overflow-y-auto">
-                <table className="w-full min-w-[800px] divide-y divide-zinc-200">
+              <div className="min-w-0">
+                <RecordTable columns={['Title / Client','ID','Amount','Frequency','Next send','Subscription','Latest Invoice','Actions']} optional={['ID', 'Latest Invoice']} className="w-full divide-y divide-zinc-200">
                   <thead className="sticky top-0 z-10 bg-zinc-50">
                     <tr className="divide-x divide-zinc-200">
                     <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">
@@ -208,7 +213,7 @@ export default async function RecurringPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-200 bg-white">
-                  {recurringInvoices.map((invoice, index) => {
+                  {visibleRows.map((invoice, index) => {
                     const displayStatus = resolveDisplayStatus(
                       invoice.status,
                       invoice.firstPaidAt,
@@ -226,7 +231,7 @@ export default async function RecurringPage() {
                           </div>
                         )}
                       </td>
-                      <td className="px-6 py-4 text-sm text-gray-900">#{index + 1}</td>
+                      <td className="px-6 py-4 text-sm text-gray-900">#{range.start + index + 1}</td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                         {formatCurrency(invoice.amount.toString(), invoice.currency ?? 'USD')}
                       </td>
@@ -292,7 +297,7 @@ export default async function RecurringPage() {
                     );
                   })}
                   </tbody>
-                </table>
+                </RecordTable>
               </div>
             </div>
 
@@ -317,6 +322,7 @@ export default async function RecurringPage() {
           </>
         )}
       </div>
+      <QueryPagination range={range} />
     </div>
   );
 }

@@ -2,8 +2,12 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type Stripe from 'stripe';
 import { PaymentStatus } from '@prisma/client';
 
+vi.mock('@/lib/stripe', () => ({ stripe: {} }));
+vi.mock('@/lib/email', () => ({ sendAdminNotificationEmail: vi.fn() }));
+vi.mock('@/lib/webhook-logger', () => ({ sendWebhookLogEmail: vi.fn() }));
+
 vi.mock('@/lib/prisma', () => ({
-  prisma: {
+  default: {
     payment: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -15,7 +19,7 @@ vi.mock('@/lib/payments', () => ({
   reconcileInvoiceStatus: vi.fn(),
 }));
 
-import { prisma } from '@/lib/prisma';
+import prisma from '@/lib/prisma';
 import { handleStripeEvent } from '@/lib/stripe-webhooks';
 
 describe('handleStripeEvent', () => {

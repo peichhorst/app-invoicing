@@ -57,6 +57,7 @@ const parseSlotMinutes = (time: string) => {
 
 const COMMON_TIME_ZONES = [
   'America/Los_Angeles',
+  'America/Phoenix',
   'America/Denver',
   'America/Chicago',
   'America/New_York',
@@ -74,7 +75,7 @@ const buildDisabledSlotMap = (slots: BookedSlot[], timeZone: string) => {
     if (!slot.date) return;
     const dateKey = slot.date;
     const timeKey = slot.startTime; // Always use 24-hour format
-    console.log('ðŸ” Building disabled slot:', {
+    console.log('[DEBUG] Building disabled slot:', {
       dateKey,
       timeKey,
     });
@@ -156,11 +157,11 @@ export default function BookingFormClient({
   );
 
   useEffect(() => {
-    console.log('ðŸ” DEBUG: Initial bookedSlots received:', {
+    console.log('[DEBUG] Initial bookedSlots received:', {
       count: bookedSlots.length,
       slots: bookedSlots.slice(0, 5),
     });
-    console.log('ðŸ” DEBUG: Disabled slots map:', {
+    console.log('[DEBUG] Disabled slots map:', {
       size: disabledSlots.size,
       entries: Array.from(disabledSlots.entries()).map(([date, times]) => ({
         date,
@@ -183,7 +184,8 @@ export default function BookingFormClient({
   }, [status]);
 
   const hasSlots = days.length > 0 && days.some((day) => day.slots.length > 0);
-  const submitDisabled = !selectedSlot || !name.trim() || !email.trim() || !phone.trim() || status === 'loading';
+  const submitDisabled =
+    !selectedSlot || !selectedHostIso || !name.trim() || !email.trim() || !phone.trim() || status === 'loading';
 
   const hostIsoFormatter = useMemo(
     () =>
@@ -307,12 +309,12 @@ export default function BookingFormClient({
     const entries: { date: Date; iso: string; dayOfWeek: number }[] = [];
     const horizonDays = 6 * 30; // ~6 months
     for (let offset = 0; offset < horizonDays; offset += 1) {
-      // Use UTC midnight for candidate, then format with host TZ
-      const base = new Date(Date.UTC(hostBaseDate.getFullYear(), hostBaseDate.getMonth(), hostBaseDate.getDate()));
-      base.setUTCDate(base.getUTCDate() + offset);
-      // Format with host timezone
+      // Build candidate day from host base date and pin at noon to avoid date-boundary shifts.
+      const base = new Date(hostBaseDate);
+      base.setDate(hostBaseDate.getDate() + offset);
+      base.setHours(12, 0, 0, 0);
       const weekday = hostWeekdayFormatter.format(base);
-      const dayOfWeek = WEEKDAY_INDEX[weekday as keyof typeof WEEKDAY_INDEX] ?? base.getUTCDay();
+      const dayOfWeek = WEEKDAY_INDEX[weekday as keyof typeof WEEKDAY_INDEX] ?? base.getDay();
       if (!daysMap.has(dayOfWeek)) continue;
       entries.push({ date: new Date(base), iso: hostIsoFormatter.format(base), dayOfWeek });
     }
@@ -323,6 +325,10 @@ export default function BookingFormClient({
   }, [daysMap, hostBaseDate, hostIsoFormatter, hostNowDateKey, hostWeekdayFormatter]);
 
   const availableDates = useMemo(() => availableDateEntries.map((entry) => entry.iso), [availableDateEntries]);
+  const availableDateEntryMap = useMemo(
+    () => new Map(availableDateEntries.map((entry) => [entry.iso, entry])),
+    [availableDateEntries],
+  );
   const fullyBookedDates = useMemo(() => {
     const counts = new Map<string, number>();
     liveBookedSlots.forEach(({ date }) => {
@@ -372,7 +378,7 @@ export default function BookingFormClient({
         const payload = await response.json().catch(() => null);
         if (!isActive || !payload?.bookedSlots) return;
         
-        console.log('ðŸ” DEBUG: Fetched availability snapshot:', {
+        console.log('[DEBUG] Fetched availability snapshot:', {
           bookedSlotsCount: payload.bookedSlots.length,
           firstFewSlots: payload.bookedSlots.slice(0, 5),
         });
@@ -391,24 +397,33 @@ export default function BookingFormClient({
     };
   }, [slug]);
 
+  const buildUtcIsoFromHostDateKey = useCallback(
+    (hostDateKey: string, timeString: string): string => {
+      const [hour, minute] = timeString.split(':').map(Number);
+      const localDateTimeStr = `${hostDateKey} ${hour.toString().padStart(2, '0')}:${minute
+        .toString()
+        .padStart(2, '0')}`;
+      return fromZonedTime(localDateTimeStr, hostTimezone).toISOString();
+    },
+    [hostTimezone],
+  );
+
   useEffect(() => {
-    if (!selectedDate) {
-      setSelectedHostIso(null);
+    if (!selectedHostIso) {
       setSelectedDayOfWeek(null);
       setSelectedDayLabel('');
       return;
     }
-    const weekday = hostWeekdayFormatter.format(selectedDate);
-    const dayOfWeek = WEEKDAY_INDEX[weekday as keyof typeof WEEKDAY_INDEX] ?? selectedDate.getUTCDay();
-    setSelectedDayOfWeek(dayOfWeek);
-    setSelectedDayLabel(
-      selectedDate.toLocaleDateString('en-US', {
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric',
-      }),
-    );
-  }, [selectedDate, hostWeekdayFormatter]);
+    const selectedEntry = availableDateEntryMap.get(selectedHostIso);
+    if (!selectedEntry) {
+      setSelectedDayOfWeek(null);
+      setSelectedDayLabel('');
+      return;
+    }
+    setSelectedDayOfWeek(selectedEntry.dayOfWeek);
+    const displayDateIso = buildUtcIsoFromHostDateKey(selectedHostIso, '12:00');
+    setSelectedDayLabel(formatDateLocal(displayDateIso));
+  }, [availableDateEntryMap, buildUtcIsoFromHostDateKey, formatDateLocal, selectedHostIso]);
 
   const selectSlot = (slot: Slot): void => {
     setSelectedSlot(slot);
@@ -422,37 +437,22 @@ export default function BookingFormClient({
     return slotDate;
   };
 
-  const buildUtcIsoFromHostDateKey = useCallback(
-    (hostDateKey: string, timeString: string): string => {
-      const [hour, minute] = timeString.split(':').map(Number);
-      const localDateTimeStr = `${hostDateKey} ${hour.toString().padStart(2, '0')}:${minute
-        .toString()
-        .padStart(2, '0')}`;
-      return fromZonedTime(localDateTimeStr, hostTimezone).toISOString();
-    },
-    [hostTimezone],
-  );
-
   const isPastSlot = (dateKey: string, timeKey: string): boolean => {
     if (!hostNowDateKey || !hostNowTimeKey) {
       return false;
     }
-    // Build slot datetime in host timezone
-    const [slotHour, slotMinute] = timeKey.split(':').map(Number);
-    const [year, month, day] = dateKey.split('-').map(Number);
-    const slotDateTime = new Date(year, month - 1, day, slotHour, slotMinute, 0, 0);
-    // Get current datetime in host timezone
-    const now = new Date();
-    // If slot datetime is before now, it's past
-    return slotDateTime < now;
+    if (dateKey < hostNowDateKey) return true;
+    if (dateKey > hostNowDateKey) return false;
+    return timeKey <= hostNowTimeKey;
   };
 
   const selectedDayFullLabel = useMemo(() => {
-    if (!selectedDate) {
+    if (!selectedHostIso) {
       return selectedDayLabel || 'Day';
     }
-    return formatDateLocal(selectedDate.toISOString());
-  }, [selectedDate, selectedDayLabel, formatDateLocal]);
+    const displayDateIso = buildUtcIsoFromHostDateKey(selectedHostIso, '12:00');
+    return formatDateLocal(displayDateIso);
+  }, [buildUtcIsoFromHostDateKey, formatDateLocal, selectedHostIso, selectedDayLabel]);
 
   const selectedSlotLabel = useMemo(() => {
     if (!selectedSlot || !selectedHostIso) return '';
@@ -489,13 +489,11 @@ export default function BookingFormClient({
     hostTimezone,
   ]);
 
-  const hasSelectedDateTime = Boolean(selectedSlot && selectedDate);
+  const hasSelectedDateTime = Boolean(selectedSlot && selectedHostIso);
 
 // In slotButton function, add at the top:
   const slotButton = (day: DayAvailability, slot: Slot): JSX.Element => {
-    const slotDateKey = selectedDate
-      ? hostIsoFormatter.format(selectedDate)
-      : selectedHostIso ?? hostIsoFormatter.format(getSlotDate(day.dayOfWeek));
+    const slotDateKey = selectedHostIso ?? hostIsoFormatter.format(getSlotDate(day.dayOfWeek));
 
     // Use slot.start directly for comparison
     const slotTime = slot.start;
@@ -503,7 +501,7 @@ export default function BookingFormClient({
 
 
     // DEBUG: Log every slot render for troubleshooting
-    console.log('ðŸ” Slot button render:', {
+    console.log('[DEBUG] Slot button render:', {
       slotDateKey,
       slotStart: slot.start,
       slotTime,
@@ -568,6 +566,11 @@ export default function BookingFormClient({
 
   const slotsPanel = (
     <div className="space-y-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+      {meetingLengthLabel && (
+        <p className="text-xs text-zinc-500">
+          Meeting length: <span className="font-semibold text-zinc-700">{meetingLengthLabel}</span>
+        </p>
+      )}
       <div className="mb-1 flex flex-wrap items-center justify-center gap-2">
         <label className="inline-flex items-center gap-1 text-xs text-zinc-500" htmlFor="booking-timezone-select">
           <svg className="h-3.5 w-3.5 text-brand-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -587,9 +590,7 @@ export default function BookingFormClient({
             </option>
           ))}
         </select>
-        {displayTimezone !== hostTimezone && (
-          <span className="text-[11px] text-zinc-500">Host timezone: {hostTimezone}</span>
-        )}
+        <span className="text-[11px] text-zinc-500">Host timezone: {hostTimezone}</span>
       </div>
       <CalendarPicker
         availableDates={availableDates}
@@ -604,7 +605,7 @@ export default function BookingFormClient({
           } else {
             iso = hostIsoFormatter.format(dateOrIso);
           }
-          const entry = availableDateEntries.find(e => e.iso === iso);
+          const entry = availableDateEntryMap.get(iso);
           if (!entry) {
             console.warn('No availability entry for clicked date', iso);
             return;
@@ -620,11 +621,6 @@ export default function BookingFormClient({
       />
       {selectedDayOfWeek !== null && (
         <p className="text-sm font-semibold text-zinc-900">{selectedDayFullLabel}</p>
-      )}
-      {meetingLengthLabel && (
-        <p className="text-xs text-zinc-500">
-          Meeting length: <span className="font-semibold text-zinc-700">{meetingLengthLabel}</span>
-        </p>
       )}
       {slotsLoading ? null : selectedDayOfWeek !== null ? (
         (() => {
@@ -658,14 +654,13 @@ export default function BookingFormClient({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (submitDisabled || !selectedSlot || !selectedDate) return;
+    if (submitDisabled || !selectedSlot || !selectedHostIso) return;
 
     setStatus('loading');
     setErrorMessage(null);
-    const slotDateKey = hostIsoFormatter.format(selectedDate);
+    const slotDateKey = selectedHostIso;
     try {
       // Always use hostTimezone (profile/user setting) for conversion
-      const slotDateKey = hostIsoFormatter.format(selectedDate);
       const startIso = buildUtcIsoFromHostDateKey(slotDateKey, selectedSlot.start);
       const endIso = buildUtcIsoFromHostDateKey(slotDateKey, selectedSlot.end);
 
@@ -738,7 +733,7 @@ export default function BookingFormClient({
 
       calendarLinks = (
         <div className="mt-4 pt-4 border-t border-emerald-200">
-          <p className="text-sm font-semibold text-emerald-800 mb-3">ðŸ“… Add to Calendar</p>
+          <p className="text-sm font-semibold text-emerald-800 mb-3">Add to Calendar</p>
           <div className="flex flex-col gap-2">
             <a
               href={googleCalUrl}
@@ -746,7 +741,7 @@ export default function BookingFormClient({
               rel="noopener noreferrer"
               className="flex items-center justify-center gap-2 px-4 py-2 bg-white border-2 border-emerald-600 text-emerald-700 rounded-lg hover:bg-emerald-50 transition-colors font-medium text-sm"
             >
-              ðŸ—“ï¸ Google Calendar
+              Google Calendar
             </a>
             <a
               href={outlookCalUrl}
@@ -754,14 +749,14 @@ export default function BookingFormClient({
               rel="noopener noreferrer"
               className="flex items-center justify-center gap-2 px-4 py-2 bg-white border-2 border-emerald-600 text-emerald-700 rounded-lg hover:bg-emerald-50 transition-colors font-medium text-sm"
             >
-              ðŸ“… Outlook
+              Outlook
             </a>
             <a
               href={icsUrl}
               download="booking.ics"
               className="flex items-center justify-center gap-2 px-4 py-2 bg-white border-2 border-emerald-600 text-emerald-700 rounded-lg hover:bg-emerald-50 transition-colors font-medium text-sm"
             >
-              ðŸŽ Apple Calendar
+              Apple Calendar
             </a>
           </div>
         </div>

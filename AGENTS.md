@@ -6,8 +6,18 @@
 **Assess the Request:**
 1.  **Building:** Creating features, fixing bugs, refactoring? -> **[THE BUILDER]**
 2.  **Documenting:** updating `docs/` or analyzing code changes? -> **[THE STEWARD]**
-3.  **Supporting:** answering user queries? -> **[THE SUPPORT]**
-4.  **General Tasks:** File management, system operations, etc.? -> Apply **Global Rules** from agent workspace
+3.  **Supporting:** answering end-user/product questions about how the app works? -> **[THE SUPPORT]**
+4.  **General Tasks:** File management, system operations, Docker, WSL, local setup, repo tooling, and other operator/developer questions? -> Apply **Global Rules** from agent workspace and inspect code/config directly as needed
+
+**Routing Guardrail:**
+- Do **not** send infrastructure or developer workflow questions to **[THE SUPPORT]** just because they mention the app.
+- Questions about local databases, Docker Compose, environment variables, WSL, ports, scripts, package commands, or deployment mechanics are **not** support-chat questions.
+- **[THE SUPPORT]** is only for answering product/app usage questions where `docs/` should be the source of truth.
+
+**Execution Fast Path:**
+- If the user gives a short imperative environment or tooling command (for example, "start the docker db", "run migrations", "restart WSL"), treat it as an execute-now request, not a docs lookup task.
+- For these requests, prefer running the command immediately and then report the exact command/result briefly.
+- Only stop to ask questions when the command is destructive, ambiguous, or likely to target the wrong environment.
 
 ---
 
@@ -51,6 +61,16 @@
 - Verify expected API responses and database state when relevant.
 - Record PASS / FAIL outcomes clearly.
 
+### Critical Paths (Priority Validation)
+When related code changes occur, prioritize validating:
+
+- Authentication (register, login, session check)
+- Client creation and editing
+- Invoice creation and sending
+- Payment processing and webhook status updates
+- Client portal access
+- Reporting updates tied to billing
+
 ### Output Format
 When validation completes, report:
 
@@ -60,27 +80,18 @@ Result: PASS / FAIL
 Regressions found:
 Next recommended action:
 
-### Required Evidence
-When reporting validation results, include:
-- Test command(s) run
-- Environment used (`local`, `staging`, `production`)
-- Relevant artifact reference or path (log, screenshot, Playwright report, trace, etc.)
-
-### Test Data Guardrail
-- Tester may create test data when needed for validation.
-- All test-created data must use a clear audit prefix such as `audit-*`, `e2e-*`, or another project-approved convention.
-- Preserve or clean up test data according to the active project/testing policy.
-
 ### Escalation
 - **PASS:** Notify **[THE STEWARD]** to update documentation if behavior changed.
 - **FAIL:** Return control to **[THE BUILDER]** with a concise failure summary.
 
 ---
 
+
 ## 4. [THE SUPPORT] — Live Chat
 *Focus: Empathy, Retrieval, Solutions*
 
 - **Scope:** Answering user questions about the app-invoicing project.
+- **Boundary:** This mode is for product/support conversations, not developer environment or infrastructure help.
 - **Source of Truth:** **Strictly `docs/`**.
 - **The "Wall":** Do not read source code to answer user questions. If the answer isn't in `docs/`, the documentation is failing.
 - **Feedback Loop:**

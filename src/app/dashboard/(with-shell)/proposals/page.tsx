@@ -1,3 +1,6 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
 // src/app/dashboard/proposals/page.tsx
 import Link from 'next/link';
 import prisma from '@/lib/prisma';
@@ -5,11 +8,12 @@ import { getCurrentUser } from '@/lib/auth';
 import { Plus, FileText } from 'lucide-react';
 import { ProposalActions } from './ProposalActions';
 import ProposalFilterSelect from './ProposalFilterSelect';
+import { resolveProposalParty } from '@/lib/proposal-party';
 
 export const dynamic = 'force-dynamic';
 
 type PageProps = {
-  searchParams?: Promise<{ filter?: string | string[] }>;
+  searchParams?: Promise<ListQuery & { filter?: string | string[] }>;
 };
 
 type ProposalStatus = 'DRAFT' | 'SENT' | 'VIEWED' | 'SIGNED' | 'COMPLETED' | 'DECLINED';
@@ -52,12 +56,15 @@ export default async function ProposalsPage({ searchParams }: PageProps) {
     },
     include: {
       client: true,
+      lead: true,
       user: true,
       contract: true,
     },
     orderBy: { updatedAt: 'desc' },
   });
 
+  const range = queryWindow(proposals.length, await searchParams);
+  const visibleRows = proposals.slice(range.start, range.end);
   return (
     <main className="w-full">
       <div className="pb-16">
@@ -102,16 +109,17 @@ export default async function ProposalsPage({ searchParams }: PageProps) {
             <>
               {/* Mobile Card View */}
               <div className="space-y-4 md:hidden">
-                {proposals.map((proposal) => {
+                {visibleRows.map((proposal) => {
                   const isContractType = proposal.type === 'CONTRACT';
                   const isSignedContract = isContractType && contractStatuses.includes(proposal.status);
+                  const proposalParty = resolveProposalParty(proposal);
                   return (
                     <div key={proposal.id} className="rounded-lg border bg-white p-4 shadow-sm">
                       <div className="flex justify-between items-start mb-3">
                         <div>
                           <p className="font-medium text-gray-900">{proposal.title}</p>
                           <p className="text-sm text-gray-600">
-                            {proposal.client?.companyName || proposal.client?.contactName || 'No client'}
+                            {proposalParty.displayName}
                           </p>
                         </div>
                         <div className="text-right">
@@ -150,15 +158,15 @@ export default async function ProposalsPage({ searchParams }: PageProps) {
 
               {/* Desktop Table View */}
               <div className="hidden md:block rounded-lg border border-gray-200 bg-white shadow-sm">
-                <div className="relative max-h-[70vh] overflow-x-auto overflow-y-auto">
-                  <table className="w-full min-w-[720px] divide-y divide-gray-200">
+                <div className="min-w-0">
+                  <RecordTable columns={['Proposal / contract','Lead / Client','Amount','Status','Last updated','Actions']} optional={['Last updated']} className="w-full divide-y divide-zinc-200">
                     <thead className="sticky top-0 z-10 bg-gray-50">
                       <tr className="divide-x divide-gray-200">
                         <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
                           Proposal / contract
                         </th>
                         <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
-                          Client
+                          Lead / Client
                         </th>
                         <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500">
                           Amount
@@ -175,9 +183,10 @@ export default async function ProposalsPage({ searchParams }: PageProps) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 bg-white">
-                      {proposals.map((proposal) => {
+                      {visibleRows.map((proposal) => {
                         const isContractType = proposal.type === 'CONTRACT';
                         const isSignedContract = isContractType && contractStatuses.includes(proposal.status);
+                        const proposalParty = resolveProposalParty(proposal);
                         return (
                           <tr key={proposal.id} className="hover:bg-gray-50">
                             <td className="px-6 py-4">
@@ -189,7 +198,7 @@ export default async function ProposalsPage({ searchParams }: PageProps) {
                               )}
                             </td>
                             <td className="px-6 py-4 text-gray-500">
-                              {proposal.client?.companyName || proposal.client?.contactName || 'No client'}
+                              {proposalParty.displayName}
                             </td>
                             <td className="px-6 py-4 text-right font-semibold text-gray-900">
                               {formatCurrency(proposal.total, proposal.currency)}
@@ -230,13 +239,14 @@ export default async function ProposalsPage({ searchParams }: PageProps) {
                         );
                       })}
                     </tbody>
-                  </table>
+                  </RecordTable>
                 </div>
               </div>
             </>
           )}
         </div>
-      </div>
+        <QueryPagination range={range} />
+    </div>
     </main>
   );
 }

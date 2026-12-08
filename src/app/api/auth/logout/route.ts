@@ -1,14 +1,15 @@
 // src/app/api/auth/logout/route.ts
 import { NextResponse } from 'next/server';
-import { destroySession } from '@/lib/auth';
+import { destroySession, getOriginalSession } from '@/lib/auth';
 import { cookies } from 'next/headers';
-import { resolveAppBaseUrl } from '@/lib/app-url';
+import { sessionCookieOptions } from '@/lib/auth';
 
-async function handleLogout(request: Request) {
-  const baseUrl = request?.url ? new URL(request.url).origin : resolveAppBaseUrl();
+async function handleLogout() {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get('session_token')?.value;
+    const original = await getOriginalSession(cookieStore);
+    if (original) await destroySession(original.token);
     if (token) {
       await destroySession(token);
     }
@@ -16,21 +17,36 @@ async function handleLogout(request: Request) {
     console.error('Logout error', error);
   }
 
-  const res = NextResponse.redirect(new URL('/', baseUrl));
+  const res = new NextResponse(null, { status: 303, headers: { Location: '/' } });
+  const baseCookie = sessionCookieOptions();
+
+  // Clear main auth session cookie.
   res.cookies.set('session_token', '', {
+    ...baseCookie,
     httpOnly: true,
-    secure: true,
-    sameSite: 'lax',
-    path: '/',
     maxAge: 0,
+    expires: new Date(0),
+  });
+  // Clear impersonation helper cookies as well.
+  res.cookies.set('session_token_backup', '', {
+    ...baseCookie,
+    httpOnly: true,
+    maxAge: 0,
+    expires: new Date(0),
+  });
+  res.cookies.set('impersonating_session', '', {
+    ...baseCookie,
+    httpOnly: true,
+    maxAge: 0,
+    expires: new Date(0),
   });
   return res;
 }
 
-export async function POST(request: Request) {
-  return handleLogout(request);
+export async function POST() {
+  return handleLogout();
 }
 
-export async function GET(request: Request) {
-  return handleLogout(request);
+export async function GET() {
+  return handleLogout();
 }

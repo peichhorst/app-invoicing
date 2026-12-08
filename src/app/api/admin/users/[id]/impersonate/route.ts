@@ -1,53 +1,33 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import prisma from '@/lib/prisma';
-import { createSession, sessionCookieOptions, getCurrentUser } from '@/lib/auth';
+import { canImpersonate } from '@/lib/impersonation-access';
+import { BACKUP_COOKIE, LEGACY_IMPERSONATING_COOKIE, SESSION_COOKIE, createSession, sessionCookieOptions, getCurrentUser } from '@/lib/auth';
 
-const SESSION_COOKIE = 'session_token';
-const BACKUP_COOKIE = 'session_token_backup';
-const IMPERSONATING_COOKIE = 'impersonating_session';
-
-export async function POST(
-  request: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const admin = await getCurrentUser();
-  if (!admin || !['ADMIN', 'OWNER', 'SUPERADMIN'].includes(admin.role)) {
+export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const actor = await getCurrentUser();
+  if (!actor || !['OWNER', 'ADMIN', 'SUPERADMIN'].includes(actor.role)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
-
-  const { id: paramId } = await context.params;
-  const pathId = paramId || request.nextUrl.pathname.split('/').filter(Boolean).at(-2); // .../users/:id/impersonate
-  const targetId = pathId;
-  if (!targetId) {
-    return NextResponse.json({ error: 'Missing user id' }, { status: 400 });
+  if (actor.switchBackEmail) {
+    return NextResponse.json({ error: 'Switch back to your account before switching again.' }, { status: 409 });
   }
-
+  const { id } = await context.params;
   const target = await prisma.user.findUnique({
-    where: { id: targetId },
-    select: { id: true },
+    where: { id },
+    select: { id: true, role: true, companyId: true, isConfirmed: true },
   });
-  if (!target) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  if (!target || !canImpersonate(actor, target)) {
+    return NextResponse.json({ error: 'You cannot switch into this account.' }, { status: 403 });
   }
 
-  const cookieStore = await cookies();
-  const currentToken = cookieStore.get(SESSION_COOKIE)?.value;
-
-  const { token } = await createSession(target.id);
+  const original = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!original) return NextResponse.json({ error: 'Sign in again.' }, { status: 401 });
+  const { token } = await createSession(target.id, original);
   const res = NextResponse.json({ success: true });
-  if (currentToken) {
-    res.cookies.set(BACKUP_COOKIE, currentToken, {
-      ...sessionCookieOptions(),
-      httpOnly: false, // allow client to detect and show switch-back UI
-      secure: process.env.NODE_ENV !== 'development',
-    });
-    res.cookies.set(IMPERSONATING_COOKIE, '1', {
-      ...sessionCookieOptions(),
-      httpOnly: false, // client needs this for SwitchBackButton visibility
-      secure: process.env.NODE_ENV !== 'development',
-    });
-  }
-  res.cookies.set(SESSION_COOKIE, token, sessionCookieOptions());
+  const options = sessionCookieOptions();
+  res.cookies.set(BACKUP_COOKIE, original, options);
+  res.cookies.set(LEGACY_IMPERSONATING_COOKIE, '', { ...options, expires: new Date(0), maxAge: 0 });
+  res.cookies.set(SESSION_COOKIE, token, options);
   return res;
 }

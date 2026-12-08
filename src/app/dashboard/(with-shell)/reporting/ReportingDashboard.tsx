@@ -1,5 +1,7 @@
 'use client';
 
+import { RecordTable } from '@/components/lists/RecordTable';
+import { PagedBody } from '@/components/lists/PagedBody';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import { MonthlyRow, ReportingFilters, ReportingSummary } from '@/lib/reporting';
@@ -321,8 +323,8 @@ export default function ReportingDashboard({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <div className="grid gap-3 text-xs font-semibold uppercase tracking-[0.3em]" style={{gridTemplateColumns: `repeat(${tabItems.length}, minmax(0, 1fr))`}}>
+      <div className="min-w-0">
+        <div className="grid gap-3 text-xs font-semibold uppercase tracking-[0.3em]" style={{gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))"}}>
           {tabItems.map((tab) => {
             const selected = tab.id === activeTab;
             return (
@@ -362,14 +364,14 @@ export default function ReportingDashboard({
             </div>
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <div className="overflow-hidden rounded-xl border border-zinc-200">
-                <table className="min-w-full divide-y divide-zinc-200">
+                <RecordTable columns={['User', 'Total']} className="w-full divide-y divide-zinc-200">
                   <thead className="bg-zinc-50">
                     <tr>
                       <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">User</th>
                       <th className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-100">
+                  <PagedBody className="divide-y divide-zinc-100">
                     {(teamByUser ?? []).map((entry) => (
                       <tr key={entry.userId}>
                         <td className="px-4 py-3 text-sm font-semibold text-zinc-900">
@@ -387,8 +389,8 @@ export default function ReportingDashboard({
                         </td>
                       </tr>
                     )}
-                  </tbody>
-                </table>
+                  </PagedBody>
+                </RecordTable>
               </div>
 
               <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
@@ -496,14 +498,14 @@ export default function ReportingDashboard({
             </div>
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <div className="overflow-hidden rounded-xl border border-zinc-200">
-                <table className="min-w-full divide-y divide-zinc-200">
+                <RecordTable columns={['Client', 'Total']} className="w-full divide-y divide-zinc-200">
                   <thead className="bg-zinc-50">
                     <tr>
                       <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Client</th>
                       <th className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-100">
+                  <PagedBody className="divide-y divide-zinc-100">
                     {(forceTeamOnly ? teamByClient : clientTotals) && (forceTeamOnly ? teamByClient : clientTotals)!.map((entry) => (
                       <tr key={entry.clientId}>
                         <td className="px-4 py-3 text-sm font-semibold text-zinc-900">
@@ -521,8 +523,8 @@ export default function ReportingDashboard({
                         </td>
                       </tr>
                     )}
-                  </tbody>
-                </table>
+                  </PagedBody>
+                </RecordTable>
               </div>
 
               <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
@@ -732,8 +734,8 @@ function RevenueTable({ rows }: { rows: MonthlyRow[] }) {
 
   return (
     <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-zinc-200">
+      <div className="min-w-0">
+        <RecordTable columns={['Period', 'Recurring', 'One-Time', 'Total']} className="w-full divide-y divide-zinc-200">
           <thead className="bg-zinc-50">
             <tr>
               <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">
@@ -750,7 +752,7 @@ function RevenueTable({ rows }: { rows: MonthlyRow[] }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100">
+          <PagedBody className="divide-y divide-zinc-100">
             {rows.map((row) => {
               const monthValue = typeof row.month === 'string' ? new Date(row.month) : row.month;
               const key =
@@ -776,8 +778,8 @@ function RevenueTable({ rows }: { rows: MonthlyRow[] }) {
                 </tr>
               );
             })}
-          </tbody>
-        </table>
+          </PagedBody>
+        </RecordTable>
       </div>
     </div>
   );

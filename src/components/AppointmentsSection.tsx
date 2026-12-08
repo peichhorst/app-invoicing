@@ -1,3 +1,6 @@
+'use client';
+import { ListPagination, useListPage } from '@/components/lists/ListPagination';
+import { RecordTable } from '@/components/lists/RecordTable';
 import React from 'react';
 
 export type AdminBooking = {
@@ -18,10 +21,12 @@ type AppointmentsSectionProps = {
 };
 
 export function AppointmentsSection({ bookings, timezone }: AppointmentsSectionProps) {
+  const pagination = useListPage(bookings);
   return (
     <div className="rounded-2xl border border-brand-primary-600 bg-white shadow-sm mb-6">
       <h2 className="text-xl font-bold uppercase tracking-[0.3em] bg-brand-primary-600 text-[var(--color-brand-contrast)] rounded-t-2xl px-4 py-2 text-center">Appointment Schedule</h2>
       <div className="pt-6 pb-2 px-4">
+        <ListPagination range={pagination.range} onChange={pagination.changePage} />
         {bookings.length === 0 ? (
           <div className="mt-4 rounded-lg border border-dashed border-zinc-200 bg-zinc-50 px-4 py-8 text-center">
             <p className="text-sm text-zinc-500">No bookings yet.</p>
@@ -30,7 +35,7 @@ export function AppointmentsSection({ bookings, timezone }: AppointmentsSectionP
           <>
             {/* Mobile card view */}
             <div className="mt-4 space-y-3 md:hidden">
-              {bookings.map((booking) => {
+              {pagination.visible.map((booking) => {
                 const start = new Date(booking.startTime);
                 const end = booking.endTime ? new Date(booking.endTime) : null;
                 const timeLabel = `${start.toLocaleString('en-US', {
@@ -65,7 +70,7 @@ export function AppointmentsSection({ bookings, timezone }: AppointmentsSectionP
             </div>
             {/* Desktop table view */}
             <div className="hidden md:block mt-4">
-              <table className="min-w-full divide-y divide-zinc-200">
+              <RecordTable columns={['Client','Email','Phone','Time','Notes','Status']} optional={['Notes']} className="w-full divide-y divide-zinc-200">
                 <thead>
                   <tr>
                     <th className="px-3 py-2 text-left text-xs font-semibold text-zinc-500 uppercase">Client</th>
@@ -77,7 +82,7 @@ export function AppointmentsSection({ bookings, timezone }: AppointmentsSectionP
                   </tr>
                 </thead>
                 <tbody>
-                  {bookings.map((booking) => {
+                  {pagination.visible.map((booking) => {
                     const start = new Date(booking.startTime);
                     const end = booking.endTime ? new Date(booking.endTime) : null;
                     const timeLabel = `${start.toLocaleString('en-US', {
@@ -103,7 +108,7 @@ export function AppointmentsSection({ bookings, timezone }: AppointmentsSectionP
                     );
                   })}
                 </tbody>
-              </table>
+              </RecordTable>
             </div>
           </>
         )}

@@ -19,6 +19,7 @@ interface ClientPortalTabsProps {
   companyLogo?: string | null;
   clientName: string;
   clientInitials: string;
+  initialTab?: Tab;
   children: Record<Tab, React.ReactNode>;
 }
 
@@ -28,9 +29,10 @@ export function ClientPortalTabs({
   companyLogo,
   clientName,
   clientInitials,
+  initialTab = 'dashboard',
   children,
 }: ClientPortalTabsProps) {
-  const [activeTab, setActiveTab] = useState<Tab>('dashboard');
+  const [activeTab, setActiveTab] = useState<Tab>(initialTab);
 
   return (
     <div className="mx-auto w-full px-4 py-10 sm:px-8">

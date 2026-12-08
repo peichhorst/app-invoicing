@@ -1,16 +1,18 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import type { InvoiceStatus } from '@prisma/client';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, Plus } from 'lucide-react';
+import { productLineValues, compatibleInvoiceProducts, productInvoiceInterval, type InvoiceProductOption } from '@/lib/invoice-products';
+import { resolveInvoiceFeeChoice, type InvoiceFeeChoice } from '@/lib/invoice-fees';
 import { ClientForm, type ClientFormValues } from '@/components/ClientForm';
 import DocumentPreview from '@/components/invoicing/DocumentPreview';
 import { useClientOptions } from '@/components/invoicing/useClientOptions';
+import { useLeadOptions } from '@/components/invoicing/useLeadOptions';
 import { ClientSelect } from '@/components/invoicing/ClientSelect';
 import {
   getRecurringPaymentTerms,
@@ -32,12 +34,14 @@ export type DocumentEditorConfig = {
   showScope?: boolean; // Proposals/contracts have scope
   showDescription?: boolean; // Proposals have description
   showValidUntil?: boolean; // Proposals have valid until date
+  allowLeadSelection?: boolean; // Proposal can be attached to a lead before conversion
   enableTax?: boolean; // Invoices support tax
   upgradeHref?: string; // Upgrade link for Pro features
   lockClientSelection?: boolean; // Prevent client reassignment in edit mode
   initialValues?: Partial<{
     invoiceNumber: string;
     clientId: string;
+    leadId: string;
     title: string;
     description: string;
     scope: string;
@@ -46,10 +50,13 @@ export type DocumentEditorConfig = {
     validUntil: string;
     notes: string;
     recurringEnabled: boolean;
+    stripeFeeResponsibility: InvoiceFeeChoice;
+    recurringFeeResponsibility: 'business_absorbs' | 'client_pays';
     recurringInterval: 'day' | 'week' | 'month' | 'quarter' | 'year';
     recurringDayOfMonth: number;
     recurringDayOfWeek: number;
     items: Array<{
+      productId?: string | null;
       description: string;
       quantity: number;
       unitPrice: number;
@@ -61,8 +68,9 @@ export type DocumentEditorConfig = {
 };
 
 const lineItemSchema = z.object({
+  productId: z.string().nullable().optional(),
   description: z.string().min(1, 'Description is required'),
-  quantity: z.number().min(1, 'Quantity must be at least 1'),
+  quantity: z.number().int('Quantity must be a whole number').min(1, 'Quantity must be at least 1'),
   unitPrice: z.number().min(0, 'Unit price must be 0 or greater'),
   taxRate: z.number().min(0, 'Tax rate must be 0 or greater').optional(),
   taxEnabled: z.boolean().optional(),
@@ -71,7 +79,8 @@ const lineItemSchema = z.object({
 const createSchema = (config: DocumentEditorConfig) =>
   z
     .object({
-      clientId: z.string().min(1, 'Client is required'),
+      clientId: z.string().optional(),
+      leadId: z.string().optional(),
       title: config.showTitle
         ? z.string().max(200, 'Title must be 200 characters or fewer').optional()
         : z.string().optional(),
@@ -81,12 +90,27 @@ const createSchema = (config: DocumentEditorConfig) =>
       dueDate: z.string().optional(),
       validUntil: config.showValidUntil ? z.string().optional() : z.string().optional(),
       notes: z.string().max(1000, 'Notes must be under 1000 characters').optional().or(z.literal('')),
+      applyToRecurring: z.boolean().optional(),
       recurringEnabled: z.boolean().optional(),
+      stripeFeeResponsibility: z.enum(['default', 'business_absorbs', 'client_pays']).optional(),
+      recurringFeeResponsibility: z.enum(['business_absorbs', 'client_pays']).optional(),
       recurringInterval: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional(),
       recurringDayOfMonth: z.number().int().min(1).max(31).optional(),
       recurringDayOfWeek: z.number().int().min(1).max(7).optional(),
       items: z.array(lineItemSchema).min(1, 'Add at least one line item'),
     })
+    .refine(
+      (data) => {
+        if (config.allowLeadSelection) {
+          return Boolean(data.clientId?.trim() || data.leadId?.trim());
+        }
+        return Boolean(data.clientId?.trim());
+      },
+      {
+        message: config.allowLeadSelection ? 'Lead or client is required' : 'Client is required',
+        path: config.allowLeadSelection ? ['leadId'] : ['clientId'],
+      }
+    )
     .refine(
       (data) => {
         if (!data.issueDate || !data.dueDate) return true;
@@ -156,11 +180,12 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
   const router = useRouter();
   const [clientOptions, setClientOptions] = useState<any[]>([]);
   const { clients: loadedClients, loading: clientsLoading, error: clientsError } = useClientOptions();
+  const [leadOptions, setLeadOptions] = useState<any[]>([]);
+  const { leads: loadedLeads, loading: leadsLoading, error: leadsError } = useLeadOptions(Boolean(config.allowLeadSelection));
   const [toast, setToast] = useState<ToastState | null>(null);
   const [isPending, startTransition] = useTransition();
   const [savingStatus, setSavingStatus] = useState<string | null>(null);
   const [dueEnabled, setDueEnabled] = useState(true);
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [planTier, setPlanTier] = useState<string | null>(null);
   const [planLoading, setPlanLoading] = useState(true);
   const [assignableUsers, setAssignableUsers] = useState<AssignableUserOption[]>([]);
@@ -168,8 +193,10 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [showNewClient, setShowNewClient] = useState(false);
   const [addingClient, setAddingClient] = useState(false);
-  const [sendFirstNow, setSendFirstNow] = useState(true);
   const clientSelectionLocked = Boolean(config.lockClientSelection);
+  const [proposalTargetType, setProposalTargetType] = useState<'client' | 'lead'>(
+    config.allowLeadSelection && config.initialValues?.leadId ? 'lead' : 'client'
+  );
 
   const defaultDates = useMemo(() => {
     const today = new Date();
@@ -213,6 +240,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
     resolver: zodResolver(schema),
     defaultValues: {
       clientId: '',
+      leadId: '',
       title: '',
       description: '',
       scope: '',
@@ -227,10 +255,12 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
         : '',
       notes: '',
       recurringEnabled: config.alwaysRecurring || false,
+      stripeFeeResponsibility: 'default',
+      recurringFeeResponsibility: 'business_absorbs',
       recurringInterval: 'month',
       recurringDayOfMonth: defaultRecurringDay,
       recurringDayOfWeek: 1,
-      items: [
+      items: (config.type === 'invoice' || config.type === 'recurring-invoice') ? [] : [
         {
           description: '',
           quantity: 1,
@@ -242,7 +272,25 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
     },
   });
 
-  const { fields, append, remove, move } = useFieldArray({
+  const supportsProducts = config.type === 'invoice' || config.type === 'recurring-invoice';
+  const [products, setProducts] = useState<InvoiceProductOption[]>([]);
+  const [productState, setProductState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [productRetry, setProductRetry] = useState(0);
+  const [showProductPicker, setShowProductPicker] = useState(false);
+  useEffect(() => {
+    if (!supportsProducts) return;
+    const controller = new AbortController();
+    fetch('/api/invoice-products', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to load products');
+        return response.json() as Promise<InvoiceProductOption[]>;
+      })
+      .then((options) => { setProducts(options); setProductState('ready'); })
+      .catch(() => { if (!controller.signal.aborted) setProductState('error'); });
+    return () => controller.abort();
+  }, [supportsProducts, productRetry]);
+
+  const { fields, append, remove, replace } = useFieldArray({
     control,
     name: 'items',
   });
@@ -272,6 +320,8 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
       };
       setClientOptions((prev) => [option, ...prev]);
       setValue('clientId', newClient.id, { shouldDirty: true, shouldTouch: true });
+      setValue('leadId', '', { shouldDirty: true, shouldTouch: true });
+      setProposalTargetType('client');
       setShowNewClient(false);
       setToast({ message: 'Client added successfully', variant: 'success' });
     } catch (error: unknown) {
@@ -287,9 +337,14 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
   }, [loadedClients]);
 
   useEffect(() => {
+    setLeadOptions(loadedLeads);
+  }, [loadedLeads]);
+
+  useEffect(() => {
     if (!config.initialValues) return;
     reset({
       clientId: config.initialValues.clientId ?? '',
+      leadId: config.initialValues.leadId ?? '',
       title: config.initialValues.title ?? '',
       description: config.initialValues.description ?? '',
       scope: config.initialValues.scope ?? '',
@@ -300,19 +355,23 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
       recurringEnabled:
         config.initialValues.recurringEnabled ??
         (config.alwaysRecurring ? true : false),
+      stripeFeeResponsibility: config.initialValues.stripeFeeResponsibility ?? config.initialValues.recurringFeeResponsibility ?? 'default',
+      recurringFeeResponsibility:
+        config.initialValues.recurringFeeResponsibility ?? 'business_absorbs',
       recurringInterval: config.initialValues.recurringInterval ?? 'month',
       recurringDayOfMonth: config.initialValues.recurringDayOfMonth ?? defaultRecurringDay,
       recurringDayOfWeek: config.initialValues.recurringDayOfWeek ?? 1,
       items:
         config.initialValues.items && config.initialValues.items.length > 0
           ? config.initialValues.items.map((item) => ({
+              productId: item.productId ?? null,
               description: item.description ?? '',
               quantity: Number(item.quantity ?? 1) || 1,
               unitPrice: Number(item.unitPrice ?? 0) || 0,
               taxRate: Number(item.taxRate ?? 0) || 0,
               taxEnabled: config.enableTax ? Boolean(item.taxEnabled) : false,
             }))
-          : [
+          : (config.type === 'invoice' || config.type === 'recurring-invoice') ? [] : [
               {
                 description: '',
                 quantity: 1,
@@ -323,7 +382,12 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
             ],
     });
     setDueEnabled(Boolean(config.initialValues.dueDate));
-  }, [config.initialValues, config.alwaysRecurring, config.enableTax, defaultDates.issueDate, defaultRecurringDay, reset]);
+  }, [config.initialValues, config.alwaysRecurring, config.enableTax, config.type, defaultDates.issueDate, defaultRecurringDay, reset]);
+
+  useEffect(() => {
+    if (!config.allowLeadSelection) return;
+    setProposalTargetType(config.initialValues?.leadId ? 'lead' : 'client');
+  }, [config.allowLeadSelection, config.initialValues?.leadId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -379,6 +443,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
   const watchedDescription = useWatch({ control, name: 'description' });
   const watchedValidUntil = useWatch({ control, name: 'validUntil' });
   const recurringEnabledWatch = useWatch({ control, name: 'recurringEnabled' });
+  const stripeFeeResponsibilityWatch = useWatch({ control, name: 'stripeFeeResponsibility' });
   const recurringIntervalWatch = useWatch({ control, name: 'recurringInterval' });
   const recurringDayOfMonthWatch = useWatch({ control, name: 'recurringDayOfMonth' });
   const recurringDayOfWeekWatch = useWatch({ control, name: 'recurringDayOfWeek' });
@@ -386,6 +451,51 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
   const recurringEnabledEffective = config.alwaysRecurring || Boolean(recurringEnabledWatch);
 
   const canUseRecurring = planTier === 'PRO' || planTier === 'PRO_TRIAL';
+  const recurringAccessBlocked =
+    !planLoading && !canUseRecurring && (config.alwaysRecurring || recurringEnabledEffective);
+
+  const scheduleProductItem = recurringEnabledEffective
+    ? (watchedItems ?? []).find(item => Boolean(item?.productId)) : undefined;
+  const scheduleProductName = products.find(product => product.id === scheduleProductItem?.productId)?.name
+    ?? scheduleProductItem?.description ?? 'Saved subscription product';
+  // The saved invoice schedule remains authoritative when catalog settings change later.
+  const selectedInterval = scheduleProductItem ? recurringIntervalWatch ?? 'month' : null;
+  const billingCadence = {
+    day: 'daily', week: 'weekly', month: 'monthly', quarter: 'quarterly', year: 'yearly',
+  }[recurringIntervalWatch ?? 'month'];
+  const billingAnchor = recurringIntervalWatch === 'day' ? null
+    : recurringIntervalWatch === 'week'
+      ? `On ${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][(recurringDayOfWeekWatch ?? 1) - 1]}`
+      : `On day ${recurringDayOfMonthWatch ?? defaultRecurringDay} of the billing month`;
+  const availableProducts = compatibleInvoiceProducts(products, recurringEnabledEffective, selectedInterval);
+  const changeInvoiceType = (recurring: boolean) => {
+    if (recurring === recurringEnabledEffective) return;
+    if ((getValues('items') ?? []).some(item => item.productId)) {
+      setToast({ message: 'Remove product lines or use Convert to line item before changing invoice type.', variant: 'error' });
+      return;
+    }
+    setValue('recurringEnabled', recurring, { shouldDirty: true });
+    setShowProductPicker(false);
+  };
+  const addProduct = (id: string) => {
+    const product = availableProducts.find(option => option.id === id);
+    if (!product) return;
+    if (recurringEnabledEffective) {
+      const interval = productInvoiceInterval(product);
+      if (!interval) return;
+      setValue('recurringInterval', interval, { shouldDirty: true });
+    }
+    const existingIndex = (getValues('items') ?? []).findIndex(item => item.productId === id);
+    if (existingIndex >= 0) {
+      setValue(`items.${existingIndex}.quantity`, getValues(`items.${existingIndex}.quantity`) + 1, { shouldDirty: true, shouldValidate: true });
+    } else {
+      const item = { ...productLineValues(product), quantity: 1, taxRate: 0, taxEnabled: false };
+      const current = getValues('items');
+      if (current.length === 1 && !current[0].productId && !current[0].description && !current[0].unitPrice) replace([item]);
+      else append(item);
+    }
+    setShowProductPicker(false);
+  };
 
   const nextRecurringPreview = useMemo(() => {
     if (!config.enableRecurring && !config.alwaysRecurring) return null;
@@ -415,8 +525,13 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
       year: 'numeric',
     }) ?? '';
 
-  const todayLabel = formatPreviewDate(new Date());
   const nextPreviewLabel = formatPreviewDate(nextRecurringPreview);
+  const issueDateMin =
+    config.initialValues?.issueDate && config.initialValues.issueDate < defaultDates.issueDate
+      ? config.initialValues.issueDate
+      : defaultDates.issueDate;
+  const dueDateMin = issueDateWatch || issueDateMin;
+  const sendStatus = config.type === 'proposal' || config.type === 'contract' ? 'SENT' : 'OPEN';
 
   type Totals = {
     subtotal: number;
@@ -457,7 +572,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
           try {
           const result = await config.onSubmit(values, status);
           setToast({
-            message: `${config.title} ${result.invoiceNumber || ''} ${status === 'DRAFT' ? 'saved' : 'sent'} successfully`,
+            message: `${config.title} ${result.invoiceNumber || ''} ${status === 'DRAFT' ? 'saved without sending' : 'sent'} successfully`,
             variant: 'success',
           });
           setTimeout(() => {
@@ -508,13 +623,18 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
   };
 
   const selectedClient = clientOptions.find((c) => c.id === getValues('clientId'));
+  const selectedLead = leadOptions.find((lead) => lead.id === getValues('leadId'));
+  const selectedProposalParty =
+    proposalTargetType === 'lead'
+      ? selectedLead ?? selectedClient
+      : selectedClient ?? selectedLead;
 
   const companyForPreview = currentUser ? resolveInvoiceCompanyPreview(currentUser) : undefined;
 
-  const clientForPreview = selectedClient
+  const clientForPreview = selectedProposalParty
     ? {
-        name: selectedClient.contactName || selectedClient.companyName || 'Client',
-        companyName: selectedClient.companyName || undefined,
+        name: selectedProposalParty.contactName || selectedProposalParty.companyName || 'Client',
+        companyName: selectedProposalParty.companyName || undefined,
       }
     : undefined;
 
@@ -547,8 +667,10 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
 
   const paymentMethodsForPreview = useMemo(() => {
     if (!currentUser) return undefined;
-    return resolveInvoicePaymentMethods(currentUser);
-  }, [currentUser]);
+    return resolveInvoicePaymentMethods(currentUser, {
+      applyStripeFeeOverride: resolveInvoiceFeeChoice(stripeFeeResponsibilityWatch ?? 'default', currentUser.company?.stripeFeeResponsibility) === 'client_pays',
+    });
+  }, [currentUser, stripeFeeResponsibilityWatch]);
 
   const recurringPaymentTermsForPreview = useMemo(() => {
     return getRecurringPaymentTerms({
@@ -563,6 +685,108 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
     recurringDayOfMonthWatch,
     recurringDayOfWeekWatch,
   ]);
+
+  const billingSection = (config.enableRecurring || config.alwaysRecurring) && (
+    <section className="space-y-3 rounded-2xl border border-zinc-200 bg-white/80 p-5 shadow-sm">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">
+          Billing
+        </p>
+        {(config.enableRecurring || config.alwaysRecurring) &&
+          !planLoading &&
+          !canUseRecurring &&
+          config.upgradeHref && (
+          <Link
+            href={config.upgradeHref}
+            className="text-xs font-semibold text-purple-700 underline hover:text-purple-600"
+          >
+            Upgrade to Pro
+          </Link>
+        )}
+      </div>
+      <div className="space-y-3">
+        {config.alwaysRecurring ? (
+          <p className="text-sm font-semibold text-zinc-800">Recurring invoice</p>
+        ) : (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold text-zinc-800">Invoice type</legend>
+          <div className="flex gap-4">
+            <label className="flex items-center gap-2 text-sm"><input type="radio" name="invoice-type" checked={!recurringEnabledEffective} disabled={config.alwaysRecurring} onChange={() => changeInvoiceType(false)} />One-time</label>
+            <label className="flex items-center gap-2 text-sm"><input type="radio" name="invoice-type" checked={recurringEnabledEffective} disabled={!canUseRecurring && !recurringEnabledEffective} onChange={() => changeInvoiceType(true)} />Recurring</label>
+          </div>
+        </fieldset>
+        )}
+        <p className="text-xs text-zinc-500">{recurringEnabledEffective ? 'Create invoices on one shared schedule. Automatic payment is separate and requires the client to authorize a saved payment method.' : 'Bill once using one-time products or line items.'}</p>
+        {recurringEnabledEffective && !recurringAccessBlocked && (
+          <div className="space-y-3 rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 p-4">
+            {selectedInterval ? (
+              <div className="space-y-1" role="status">
+                <p className="text-sm font-semibold text-zinc-900">Bills {billingCadence} · Set by {scheduleProductName}</p>
+                {billingAnchor && <p className="text-xs text-zinc-600">{billingAnchor}.</p>}
+                <p className="text-xs text-zinc-600">All products and line items repeat on this schedule. Products with a different interval need a separate recurring invoice.</p>
+              </div>
+            ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-zinc-600">Interval</label>
+                <select
+                  {...register('recurringInterval')}
+                  aria-label="Billing interval"
+                  aria-readonly={Boolean(selectedInterval)}
+                  className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                >
+                  <option value="day">Day</option>
+                  <option value="week">Week</option>
+                  <option value="month">Month</option>
+                  <option value="quarter">Quarter</option>
+                  <option value="year">Year</option>
+                </select>
+              </div>
+              {recurringIntervalWatch !== 'day' && (
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-zinc-600">
+                    {recurringIntervalWatch === 'week' ? 'Day of week' : 'Day of month'}
+                  </label>
+                  {recurringIntervalWatch === 'week' ? (
+                    <select
+                      {...register('recurringDayOfWeek', { valueAsNumber: true })}
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                    >
+                      <option value={1}>Monday</option>
+                      <option value={2}>Tuesday</option>
+                      <option value={3}>Wednesday</option>
+                      <option value={4}>Thursday</option>
+                      <option value={5}>Friday</option>
+                      <option value={6}>Saturday</option>
+                      <option value={7}>Sunday</option>
+                    </select>
+                  ) : (
+                    <select
+                      {...register('recurringDayOfMonth', { valueAsNumber: true })}
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                    >
+                      {Array.from({ length: 31 }, (_, idx) => idx + 1).map((day) => (
+                        <option key={day} value={day}>
+                          {day}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+            </div>
+            )}
+            {!selectedInterval && <p className="text-xs text-zinc-600">This schedule applies to every line item. Adding a subscription product will set the schedule from that product.</p>}
+            {config.initialValues?.recurringEnabled ? (
+              <p className="text-xs text-zinc-600">Future billing changes require the option below. A changed schedule starts from today when applied; other edits keep the current series schedule.</p>
+            ) : nextRecurringPreview && (
+              <p className="text-xs text-zinc-600">Next invoice: {nextPreviewLabel}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
 
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-10 sm:px-8 lg:px-10">
@@ -595,34 +819,100 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
             <form className="space-y-10 rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
               <section className="grid gap-6 lg:grid-cols-2">
                 <div className="space-y-2">
+                  {config.allowLeadSelection && (
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium text-zinc-700">Proposal For</p>
+                      <div className="inline-flex rounded-xl border border-zinc-200 bg-zinc-50 p-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProposalTargetType('lead');
+                            setValue('clientId', '', { shouldDirty: true, shouldTouch: true });
+                          }}
+                          className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                            proposalTargetType === 'lead'
+                              ? 'bg-white text-zinc-900 shadow-sm'
+                              : 'text-zinc-500 hover:text-zinc-800'
+                          }`}
+                        >
+                          Lead
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProposalTargetType('client');
+                            setValue('leadId', '', { shouldDirty: true, shouldTouch: true });
+                          }}
+                          className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                            proposalTargetType === 'client'
+                              ? 'bg-white text-zinc-900 shadow-sm'
+                              : 'text-zinc-500 hover:text-zinc-800'
+                          }`}
+                        >
+                          Client
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3">
                     <div className="flex-1">
-                      <ClientSelect
-                        value={watch('clientId')}
-                        onChange={(value) => {
-                          setValue('clientId', value, { shouldDirty: true, shouldTouch: true });
-                        }}
-                        clients={clientOptions}
-                        loading={clientsLoading}
-                        disabled={clientSelectionLocked}
-                        label="Client"
-                        required
-                      />
-                      {clientsError && <p className="text-xs text-rose-500">{clientsError}</p>}
+                      {config.allowLeadSelection && proposalTargetType === 'lead' ? (
+                        <>
+                          <ClientSelect
+                            value={watch('leadId') ?? ''}
+                            onChange={(value) => {
+                              setValue('leadId', value, { shouldDirty: true, shouldTouch: true });
+                              setValue('clientId', '', { shouldDirty: true, shouldTouch: true });
+                            }}
+                            clients={leadOptions}
+                            loading={leadsLoading}
+                            disabled={clientSelectionLocked}
+                            label="Lead"
+                            placeholder="Select a lead"
+                            unnamedLabel="Unnamed lead"
+                            required
+                          />
+                          {leadsError && <p className="text-xs text-rose-500">{leadsError}</p>}
+                        </>
+                      ) : (
+                        <>
+                          <ClientSelect
+                            value={watch('clientId') ?? ''}
+                            onChange={(value) => {
+                              setValue('clientId', value, { shouldDirty: true, shouldTouch: true });
+                              if (config.allowLeadSelection) {
+                                setValue('leadId', '', { shouldDirty: true, shouldTouch: true });
+                              }
+                            }}
+                            clients={clientOptions}
+                            loading={clientsLoading}
+                            disabled={clientSelectionLocked}
+                            label="Client"
+                            required
+                          />
+                          {clientsError && <p className="text-xs text-rose-500">{clientsError}</p>}
+                        </>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowNewClient(true)}
-                      disabled={clientSelectionLocked}
-                      className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-6 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm hover:bg-brand-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      + Add New Client
-                    </button>
+                    {(!config.allowLeadSelection || proposalTargetType === 'client') && (
+                      <button
+                        type="button"
+                        onClick={() => setShowNewClient(true)}
+                        disabled={clientSelectionLocked}
+                        className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-6 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm hover:bg-brand-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        + Add New Client
+                      </button>
+                    )}
                   </div>
                   {clientSelectionLocked && (
                     <p className="text-xs text-zinc-500">Client cannot be changed after invoice creation.</p>
                   )}
-                  {errors.clientId && <p className="text-xs text-rose-500">{errors.clientId.message}</p>}
+                  {(errors.clientId || errors.leadId) && (
+                    <p className="text-xs text-rose-500">
+                      {errors.clientId?.message || errors.leadId?.message}
+                    </p>
+                  )}
 
                   {config.showTitle && (
                     <div className="space-y-2">
@@ -671,7 +961,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                     <input
                       type="date"
                       {...register('issueDate')}
-                      min={defaultDates.issueDate}
+                      min={issueDateMin}
                       className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                     />
                     {errors.issueDate && <p className="text-xs text-rose-500">{errors.issueDate.message}</p>}
@@ -718,7 +1008,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                       <input
                         type="date"
                         {...register('dueDate')}
-                        min={defaultDates.issueDate}
+                        min={dueDateMin}
                         className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                       />
                     ) : (
@@ -731,6 +1021,8 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                 </div>
               </section>
 
+              {!config.alwaysRecurring && billingSection}
+
               {/* Line Items Section */}
               <section className="space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -738,6 +1030,10 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                     <h2 className="text-lg font-semibold text-zinc-900">Line Items</h2>
                     <p className="text-sm text-zinc-500">Add your billable work, quantities, and pricing.</p>
                   </div>
+                  <div className="flex flex-wrap gap-2">
+                  {supportsProducts && productState === 'ready' && availableProducts.length > 0 && (
+                    <button type="button" onClick={() => setShowProductPicker(value => !value)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-50"><Plus className="h-4 w-4" aria-hidden="true" />Add product</button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -749,12 +1045,38 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                         taxEnabled: false,
                       })
                     }
-                    className="inline-flex items-center justify-center rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 shadow-sm transition hover:border-zinc-300 hover:bg-zinc-50"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 shadow-sm transition hover:border-zinc-300 hover:bg-zinc-50"
                   >
-                    + Add Item
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    {supportsProducts ? 'Add line item' : 'Add Item'}
                   </button>
+                  </div>
                 </div>
 
+                {supportsProducts && showProductPicker && availableProducts.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+                    <label htmlFor="add-invoice-product" className="text-sm font-medium text-zinc-700">Choose a product</label>
+                    <select id="add-invoice-product" value="" onChange={event => addProduct(event.target.value)} className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm">
+                      <option value="">Choose a product...</option>
+                      {availableProducts.map(product => <option key={product.id} value={product.id}>{product.name} - {formatCurrency(product.unitAmount / 100)}{recurringEnabledEffective ? ` / ${productInvoiceInterval(product)}` : ''}</option>)}
+                    </select>
+                  </div>
+                )}
+                {supportsProducts && productState === 'error' && <p role="alert" className="text-xs text-rose-600">Unable to load products. You can add line items. <button type="button" className="underline" onClick={() => { setProductState('loading'); setProductRetry(value => value + 1); }}>Retry</button></p>}
+                {config.initialValues?.recurringEnabled && (
+                  <label className="flex items-center gap-2 text-sm text-zinc-700">
+                    <input type="checkbox" {...register('applyToRecurring')} />
+                    Apply these invoice settings to future recurring invoices
+                  </label>
+                )}
+                {supportsProducts && fields.length === 0 && (
+                  <p className="rounded-2xl border border-dashed border-zinc-200 px-4 py-6 text-center text-sm text-zinc-500">
+                    Add a line item{availableProducts.length > 0 ? ' or choose a product' : ''} to get started.
+                  </p>
+                )}
+                {errors.items && typeof (errors.items.message ?? errors.items.root?.message) === 'string' && (
+                  <p role="alert" className="text-sm text-rose-600">{errors.items.message ?? errors.items.root?.message}</p>
+                )}
                 <div className="space-y-4">
                   {fields.map((field, index) => {
                     const item = watchedItems?.[index];
@@ -779,6 +1101,12 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                         key={field.id}
                         className="space-y-4 rounded-2xl border border-zinc-200 p-4 shadow-sm"
                       >
+                        {supportsProducts && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-zinc-700">{item?.productId ? `Product: ${products.find(product => product.id === item.productId)?.name ?? 'Saved product'}` : 'Line item'}</span>
+                            {item?.productId && <button type="button" className="text-xs font-medium text-brand-primary-600" onClick={() => setValue(`items.${index}.productId`, null, { shouldDirty: true })}>Convert to line item</button>}
+                          </div>
+                        )}
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-3">
                             <label className="flex items-center gap-2 text-sm font-medium text-zinc-700">
@@ -800,6 +1128,8 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                           <input
                             type="text"
                             {...register(`items.${index}.description` as const)}
+                            aria-label={`Description ${index + 1}`}
+                            readOnly={supportsProducts && Boolean(item?.productId)}
                             defaultValue={field.description}
                             className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                             placeholder="Service, product, consultation, etc."
@@ -812,14 +1142,19 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                         <div className={`grid gap-4 ${config.enableTax ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
                           <div className="space-y-2">
                             <label className="text-sm font-medium text-zinc-700">Quantity</label>
+                            <div className="flex items-center gap-2">
+                            {supportsProducts && item?.productId && <button type="button" aria-label={`Decrease quantity ${index + 1}`} disabled={quantity <= 1} onClick={() => setValue(`items.${index}.quantity`, Math.max(1, quantity - 1), { shouldDirty: true, shouldValidate: true })} className="rounded-lg border px-3 py-2 disabled:opacity-40">&minus;</button>}
                             <input
                               type="number"
+                              aria-label={`Quantity ${index + 1}`}
                               min={1}
                               step={1}
                               {...register(`items.${index}.quantity` as const, { valueAsNumber: true })}
                               defaultValue={field.quantity ?? ''}
                               className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                             />
+                            {supportsProducts && item?.productId && <button type="button" aria-label={`Increase quantity ${index + 1}`} onClick={() => setValue(`items.${index}.quantity`, Math.max(1, quantity) + 1, { shouldDirty: true, shouldValidate: true })} className="rounded-lg border px-3 py-2">+</button>}
+                            </div>
                             {itemErrors?.quantity && (
                               <p className="text-xs text-rose-500">{itemErrors.quantity.message}</p>
                             )}
@@ -832,6 +1167,8 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                               min={0}
                               step="0.01"
                               {...register(`items.${index}.unitPrice` as const, { valueAsNumber: true })}
+                              aria-label={`Unit price ${index + 1}`}
+                              readOnly={supportsProducts && Boolean(item?.productId)}
                               defaultValue={field.unitPrice ?? ''}
                               className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                             />
@@ -870,13 +1207,13 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
 
                         <div className="flex items-center justify-between pt-2">
                           <span className="text-sm text-zinc-500">Subtotal: {formatCurrency(lineSubtotal)}</span>
-                          {fields.length > 1 && (
+                          {(fields.length > 1 || supportsProducts) && (
                             <button
                               type="button"
                               onClick={() => remove(index)}
                               className="text-sm font-medium text-rose-500 hover:text-rose-600"
                             >
-                              Remove
+                              {item?.productId ? 'Remove product' : 'Remove'}
                             </button>
                           )}
                         </div>
@@ -886,92 +1223,18 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                 </div>
               </section>
 
-              {/* Recurring Section (if enabled) */}
-              {(config.enableRecurring || config.alwaysRecurring) && (
+              {config.alwaysRecurring && billingSection}
+
+              {(config.type === 'invoice' || config.type === 'recurring-invoice') && (
                 <section className="space-y-3 rounded-2xl border border-zinc-200 bg-white/80 p-5 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">
-                      Recurring invoices
-                    </p>
-                    {config.enableRecurring && !planLoading && !canUseRecurring && config.upgradeHref && (
-                      <Link
-                        href={config.upgradeHref}
-                        className="text-xs font-semibold text-purple-700 underline hover:text-purple-600"
-                      >
-                        Upgrade to Pro
-                      </Link>
-                    )}
-                  </div>
-                  <div className="space-y-3">
-                    <label className="flex items-center gap-2 text-sm font-semibold text-zinc-800">
-                      <input
-                        type="checkbox"
-                        {...register('recurringEnabled')}
-                        disabled={config.alwaysRecurring || (config.enableRecurring && !canUseRecurring)}
-                        checked={recurringEnabledEffective}
-                        className={`h-4 w-4 rounded border-zinc-300 text-purple-600 focus:ring-purple-500 ${
-                          config.alwaysRecurring || (config.enableRecurring && !canUseRecurring)
-                            ? 'cursor-not-allowed opacity-50'
-                            : ''
-                        }`}
-                      />
-                      Send this invoice automatically every...
-                    </label>
-                    {recurringEnabledEffective && (
-                      <div className="space-y-3 rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 p-4">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div className="space-y-2">
-                            <label className="text-xs font-semibold text-zinc-600">Interval</label>
-                            <select
-                              {...register('recurringInterval')}
-                              className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
-                            >
-                              <option value="day">Day</option>
-                              <option value="week">Week</option>
-                              <option value="month">Month</option>
-                              <option value="quarter">Quarter</option>
-                              <option value="year">Year</option>
-                            </select>
-                          </div>
-                          {recurringIntervalWatch !== 'day' && (
-                            <div className="space-y-2">
-                              <label className="text-xs font-semibold text-zinc-600">
-                                {recurringIntervalWatch === 'week' ? 'Day of week' : 'Day of month'}
-                              </label>
-                              {recurringIntervalWatch === 'week' ? (
-                                <select
-                                  {...register('recurringDayOfWeek', { valueAsNumber: true })}
-                                  className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
-                                >
-                                  <option value={1}>Monday</option>
-                                  <option value={2}>Tuesday</option>
-                                  <option value={3}>Wednesday</option>
-                                  <option value={4}>Thursday</option>
-                                  <option value={5}>Friday</option>
-                                  <option value={6}>Saturday</option>
-                                  <option value={7}>Sunday</option>
-                                </select>
-                              ) : (
-                                <select
-                                  {...register('recurringDayOfMonth', { valueAsNumber: true })}
-                                  className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
-                                >
-                                  {Array.from({ length: 31 }, (_, idx) => idx + 1).map((day) => (
-                                    <option key={day} value={day}>
-                                      {day}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                        {nextRecurringPreview && (
-                          <p className="text-xs text-zinc-600">Next invoice: {nextPreviewLabel}</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                  <label htmlFor="invoice-stripe-fees" className="text-sm font-semibold text-zinc-800">Stripe Processing Fees</label>
+                  <select id="invoice-stripe-fees" {...register('stripeFeeResponsibility')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900">
+                    <option value="default">Use business default{currentUser ? ` (${currentUser.company?.stripeFeeResponsibility === 'client_pays' ? 'Client pays fees' : 'Business absorbs fees'})` : ''}</option>
+                    <option value="business_absorbs">Business absorbs Stripe fees</option>
+                    <option value="client_pays">Client pays Stripe fees</option>
+                  </select>
+                  <p className="text-xs text-zinc-500">The business default is copied when you save. Choose an override for this invoice; changing the business default later will not change saved invoices.</p>
+                  {recurringEnabledEffective && <p className="text-xs text-zinc-500">A new recurring series uses this choice for future invoices too.</p>}
                 </section>
               )}
 
@@ -1031,7 +1294,11 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                 }
                 paymentTerms={watchedNotes || undefined}
                 recurringPaymentTerms={recurringPaymentTermsForPreview}
-                notes={watchedScope || undefined}
+                notes={
+                  config.type === 'invoice' || config.type === 'recurring-invoice'
+                    ? watchedNotes || undefined
+                    : watchedScope || undefined
+                }
                 proposalTitle={watchedTitle || undefined}
                 proposalDescription={watchedDescription || undefined}
               />
@@ -1042,21 +1309,25 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
           <div className="flex flex-col gap-3 border-t border-zinc-100 pt-2 sm:flex-row sm:items-center sm:justify-between">
               <button
                 type="button"
-                disabled={isPending || savingStatus !== null}
+                disabled={isPending || savingStatus !== null || recurringAccessBlocked}
                 onClick={() => triggerSubmit('DRAFT')}
                 className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-6 py-3 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:bg-brand-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {savingStatus === 'DRAFT' ? 'Saving...' : 'Save Draft'}
+                {savingStatus === 'DRAFT' ? 'Saving...' : 'Save Without Sending'}
               </button>
             <div className="flex flex-col gap-3 sm:flex-row">
             
               <button
                 type="button"
-                disabled={isPending || savingStatus !== null}
+                disabled={isPending || savingStatus !== null || recurringAccessBlocked}
                 onClick={() => triggerSubmit(config.type === 'proposal' || config.type === 'contract' ? 'SENT' : 'OPEN')}
                 className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-6 py-3 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:bg-brand-primary-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {savingStatus ? 'Sending...' : 'Save & Send'}
+                {savingStatus === sendStatus
+                  ? 'Sending...'
+                  : config.type === 'invoice' || config.type === 'recurring-invoice'
+                    ? 'Send Invoice'
+                    : 'Save & Send'}
               </button>
             </div>
           </div>

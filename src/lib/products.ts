@@ -53,7 +53,7 @@ export const productPayloadSchema = z
   .object({
     name: z.string().trim().min(1),
     slug: z.string().trim().optional(),
-    description: z.string().trim().optional(),
+    description: z.string().trim().nullable().optional(),
     features: arrayOfStrings,
     tags: arrayOfStrings,
     type: z.nativeEnum(ProductType),
@@ -61,10 +61,10 @@ export const productPayloadSchema = z
     unitAmount: z.number().int().min(0),
     currency: z.string().trim().toLowerCase().default('usd'),
     interval: z.nativeEnum(ProductInterval).optional().nullable(),
-    intervalCount: z.number().int().optional(),
+    intervalCount: z.number().int().nullable().optional(),
     sortOrder: z.number().int().optional(),
-    stripeProductId: z.string().trim().optional(),
-    stripePriceId: z.string().trim().optional(),
+    stripeProductId: z.string().trim().nullable().optional(),
+    stripePriceId: z.string().trim().nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.type === ProductType.SUBSCRIPTION) {

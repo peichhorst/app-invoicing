@@ -42,11 +42,16 @@ A contract in ClientWave serves as the formal agreement that defines the relatio
 
 ### New Contract Process
 1. Navigate to **Contracts > New Contract**
-2. Select the associated opportunity or proposal
+2. Select the associated proposal
 3. Choose an appropriate contract template
 4. Customize terms and specifications
 5. Review with legal counsel if necessary
 6. Send for electronic signature
+
+### Lead-Backed Proposal Conversion
+- Contracts remain client-based records.
+- If the source proposal belongs to a lead instead of a client, ClientWave automatically creates or reuses the client during proposal-to-contract conversion.
+- The original lead is preserved so your reporting still reflects the pre-sale source and funnel history.
 
 ### Template-Based Creation
 - Use pre-approved templates for common services

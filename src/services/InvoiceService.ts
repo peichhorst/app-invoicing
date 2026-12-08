@@ -1,6 +1,9 @@
 import { Invoice, InvoiceItem, InvoiceStatus, User, Client, Prisma as PrismaTypes } from '@/lib/prisma-types';
 import { PrismaDecimal as Decimal } from '@/lib/prisma-types'; // Using our mock decimal type
 import prisma from '@/lib/prisma';
+import { snapshotInvoiceFeeMode } from '@/lib/invoice-fees-server';
+import type { InvoiceFeeChoice } from '@/lib/invoice-fees';
+import { validateInvoiceProducts } from '@/lib/invoice-products-server';
 import { getCurrentUser } from '@/lib/auth';
 import { clientVisibilityWhere } from '@/lib/client-scope';
 import { sendInvoiceEmail } from '@/lib/email';
@@ -8,6 +11,20 @@ import { InvoicePDF } from '@/components/InvoicePDF';
 import { renderToBuffer } from '@react-pdf/renderer';
 import React, { ReactElement } from 'react';
 import { uploadToCloudinary, generatePublicId } from '@/lib/cloudinary';
+import { generateUniqueShortCode } from '@/lib/shortcodes';
+
+const isInvoiceNumberConflict = (error: unknown): boolean => {
+  if (!(error instanceof Error)) return false;
+  const anyError = error as any;
+  if (anyError?.code === 'P2002') {
+    const target = anyError?.meta?.target;
+    if (Array.isArray(target) && target.includes('invoiceNumber')) return true;
+  }
+  return (
+    error.message.includes('Unique constraint failed') &&
+    error.message.includes('invoiceNumber')
+  );
+};
 
 // Define types for input parameters
 interface CreateInvoiceInput {
@@ -18,7 +35,9 @@ interface CreateInvoiceInput {
   dueDate?: Date | null;
   notes?: string;
   status?: InvoiceStatus;
+  stripeFeeResponsibility?: InvoiceFeeChoice | null;
   items: Array<{
+    productId?: string | null;
     name: string;
     description?: string;
     quantity: number;
@@ -41,8 +60,10 @@ interface UpdateInvoiceInput {
   dueDate?: Date | null;
   notes?: string;
   status?: InvoiceStatus;
+  stripeFeeResponsibility?: InvoiceFeeChoice | null;
   items?: Array<{
     id?: string;
+    productId?: string | null;
     name: string;
     description?: string;
     quantity: number;
@@ -156,37 +177,69 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<Invoice>
     throw new Error('User ID and Client ID are required');
   }
 
+  await validateInvoiceProducts(input.items);
+  const stripeFeeResponsibility = await snapshotInvoiceFeeMode(input.userId, input.stripeFeeResponsibility);
+
   // Calculate totals from items
   const totals = calculateInvoiceTotals(input.items);
+  const shortCode = await generateUniqueShortCode(prisma);
   
-  const invoiceNumber = input.invoiceNumber?.trim() || (await generateInvoiceNumber(input.userId));
+  const manualInvoiceNumber = input.invoiceNumber?.trim() || '';
+  const maxAttempts = manualInvoiceNumber ? 1 : 5;
+  let newInvoice: Invoice | null = null;
+  let invoiceNumber = manualInvoiceNumber;
+  let lastError: unknown = null;
 
-  // Create invoice with calculated totals
-  // Note: For mock implementation, we'll handle this as a series of operations
-  // since our mock doesn't fully support transactions
-  const newInvoice = await prisma.invoice.create({
-    data: {
-      userId: input.userId,
-      clientId: input.clientId,
-      invoiceNumber,
-      title: input.title || `Invoice ${invoiceNumber}`,
-      status: input.status || 'DRAFT',
-      issueDate: input.issueDate,
-      dueDate: input.dueDate || null,
-      notes: input.notes,
-      pdfUrl: null, // Initialize as null, will be populated when sent
-      subTotal: totals.subTotal,
-      taxRate: 0, // Tax rate is handled at item level
-      taxAmount: totals.taxAmount,
-      total: totals.total,
-      sentCount: input.sendEmail !== false ? 1 : 0,
-      recurring: Boolean(input.recurring),
-      recurringInterval: input.recurringInterval || null,
-      recurringDayOfMonth: input.recurringDayOfMonth || null,
-      recurringDayOfWeek: input.recurringDayOfWeek || null,
-      nextOccurrence: input.nextOccurrence || null,
-    },
-  });
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (!invoiceNumber) {
+      invoiceNumber = await generateInvoiceNumber(input.userId, attempt);
+    }
+    try {
+      // Create invoice with calculated totals
+      // Note: For mock implementation, we'll handle this as a series of operations
+      // since our mock doesn't fully support transactions
+      newInvoice = await prisma.invoice.create({
+        data: {
+          userId: input.userId,
+          clientId: input.clientId,
+          invoiceNumber,
+          title: input.title || `Invoice ${invoiceNumber}`,
+          status: input.status || 'DRAFT',
+          issueDate: input.issueDate,
+          dueDate: input.dueDate || null,
+          notes: input.notes,
+          pdfUrl: null, // Initialize as null, will be populated when sent
+          shortCode,
+          subTotal: totals.subTotal,
+          taxRate: 0, // Tax rate is handled at item level
+          taxAmount: totals.taxAmount,
+          total: totals.total,
+          sentCount: input.sendEmail !== false ? 1 : 0,
+          stripeFeeResponsibility,
+          recurring: Boolean(input.recurring),
+          recurringInterval: input.recurringInterval || null,
+          recurringDayOfMonth: input.recurringDayOfMonth || null,
+          recurringDayOfWeek: input.recurringDayOfWeek || null,
+          nextOccurrence: input.nextOccurrence || null,
+        },
+      });
+      break;
+    } catch (error) {
+      lastError = error;
+      if (!isInvoiceNumberConflict(error)) {
+        throw error;
+      }
+      if (manualInvoiceNumber) {
+        throw new Error(`Invoice number "${manualInvoiceNumber}" is already in use.`);
+      }
+      invoiceNumber = '';
+    }
+  }
+
+  if (!newInvoice) {
+    if (lastError) throw lastError;
+    throw new Error('Failed to allocate a unique invoice number.');
+  }
 
   // Create invoice items
   for (const item of input.items) {
@@ -195,6 +248,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<Invoice>
     await prisma.invoiceItem.create({
       data: {
         invoiceId: newInvoice.id,
+        productId: item.productId || null,
         name: item.name,
         description: item.description || null,
         quantity: item.quantity,
@@ -248,6 +302,14 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<Invoice>
  * Update an existing invoice with new items and recalculate totals
  */
 export async function updateInvoice(input: UpdateInvoiceInput): Promise<Invoice> {
+  await validateInvoiceProducts(input.items ?? []);
+
+  let stripeFeeResponsibility;
+  if (input.stripeFeeResponsibility !== undefined) {
+    const existing = await prisma.invoice.findUnique({ where: { id: input.id }, select: { userId: true, stripeFeeResponsibility: true } });
+    if (!existing) throw new Error('Invoice not found');
+    stripeFeeResponsibility = await snapshotInvoiceFeeMode(existing.userId, input.stripeFeeResponsibility, existing.stripeFeeResponsibility);
+  }
   // Calculate new totals
   const totals = calculateInvoiceTotals(input.items || []);
   
@@ -257,6 +319,7 @@ export async function updateInvoice(input: UpdateInvoiceInput): Promise<Invoice>
       where: { id: input.id },
       data: {
         title: input.title,
+        ...(stripeFeeResponsibility ? { stripeFeeResponsibility } : {}),
         issueDate: input.issueDate,
         dueDate: input.dueDate,
         notes: input.notes,
@@ -282,6 +345,7 @@ export async function updateInvoice(input: UpdateInvoiceInput): Promise<Invoice>
         await tx.invoiceItem.create({
           data: {
             invoiceId: updatedInvoice.id,
+            productId: item.productId || null,
             name: item.name,
             description: item.description || null,
             quantity: item.quantity,
@@ -362,13 +426,13 @@ export async function deleteInvoice(id: string): Promise<void> {
 /**
  * Generate a unique invoice number for a user
  */
-export async function generateInvoiceNumber(userId: string): Promise<string> {
+export async function generateInvoiceNumber(userId: string, offset = 0): Promise<string> {
   const count = await prisma.invoice.count({
     where: { userId }
   });
   
   // Generate a sequential invoice number with prefix
-  return `INV-${String(count + 1).padStart(4, '0')}`;
+  return `INV-${String(count + 1 + offset).padStart(4, '0')}`;
 }
 
 /**

@@ -1,23 +1,18 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { sessionCookieOptions } from '@/lib/auth';
-
-const SESSION_COOKIE = 'session_token';
-const BACKUP_COOKIE = 'session_token_backup';
-const IMPERSONATING_COOKIE = 'impersonating_session';
+import { BACKUP_COOKIE, LEGACY_IMPERSONATING_COOKIE, SESSION_COOKIE, destroySession, getOriginalSession, sessionCookieOptions } from '@/lib/auth';
 
 export async function POST() {
-  const cookieStore = await cookies();
-  const backup = cookieStore.get(BACKUP_COOKIE)?.value;
-  if (!backup) {
-    return NextResponse.json({ error: 'No backup session found' }, { status: 400 });
-  }
+  const store = await cookies();
+  const original = await getOriginalSession(store);
+  if (!original) return NextResponse.json({ error: 'Your original session is unavailable. Please sign in again.' }, { status: 401 });
 
+  await destroySession(store.get(SESSION_COOKIE)?.value);
   const res = NextResponse.json({ success: true });
-  res.cookies.set(SESSION_COOKIE, backup, sessionCookieOptions());
-  // Next.js 16 cookies.delete only accepts the name or an options object separately.
-  // The BACKUP_COOKIE was set with path '/', so deleting by name is sufficient.
-  res.cookies.delete(BACKUP_COOKIE);
-  res.cookies.delete(IMPERSONATING_COOKIE);
+  const options = sessionCookieOptions();
+  res.cookies.set(SESSION_COOKIE, original.token, options);
+  for (const name of [BACKUP_COOKIE, LEGACY_IMPERSONATING_COOKIE]) {
+    res.cookies.set(name, '', { ...options, maxAge: 0, expires: new Date(0) });
+  }
   return res;
 }

@@ -1,0 +1,55 @@
+{
+  "tests/email-verification-route.test.ts": {
+    "checkedAt": "2026-11-25T21:08:18.117Z",
+    "result": "passed",
+    "passed": 5,
+    "total": 5,
+    "failures": []
+  },
+  "tests/auth-session-confirmation.test.ts": {
+    "checkedAt": "2026-11-25T21:08:18.117Z",
+    "result": "passed",
+    "passed": 2,
+    "total": 2,
+    "failures": []
+  },
+  "tests/invoice-product-compatibility.test.ts": {
+    "checkedAt": "2026-11-25T21:08:18.117Z",
+    "result": "passed",
+    "passed": 10,
+    "total": 10,
+    "failures": []
+  },
+  "tests/webhook.test.ts": {
+    "checkedAt": "2026-11-25T21:08:18.117Z",
+    "result": "passed",
+    "passed": 2,
+    "total": 2,
+    "failures": []
+  },
+  "tests/payments.test.ts": {
+    "checkedAt": "2026-11-25T21:08:18.117Z",
+    "result": "passed",
+    "passed": 5,
+    "total": 5,
+    "failures": []
+  },
+  "tests/refund-webhook.test.ts": {
+    "checkedAt": "2026-11-25T21:08:18.117Z",
+    "result": "failed",
+    "passed": 4,
+    "total": 7,
+    "failures": [
+      "should handle full refund correctly",
+      "should handle partial refund correctly",
+      "should use Decimal arithmetic to prevent rounding errors"
+    ]
+  },
+  "tests/scheduling-booking-routes.test.ts": {
+    "checkedAt": "2026-11-25T21:08:18.117Z",
+    "result": "passed",
+    "passed": 11,
+    "total": 11,
+    "failures": []
+  }
+}

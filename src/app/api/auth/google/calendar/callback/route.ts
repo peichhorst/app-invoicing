@@ -1,3 +1,5 @@
+import { getCurrentUser } from '@/lib/auth';
+import { GOOGLE_CALENDAR_STATE_COOKIE, googleCalendarStateCookieOptions, validateCalendarOAuthState } from '@/lib/google-calendar-oauth-state';
 import { NextRequest, NextResponse } from 'next/server';
 import { exchangeCodeForTokens, saveGoogleTokens, setupGoogleCalendarWatch } from '@/lib/google-calendar';
 
@@ -9,15 +11,19 @@ export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const code = searchParams.get('code');
-    const state = searchParams.get('state'); // This is the user ID
+    const state = searchParams.get('state');
+    const user = await getCurrentUser();
+    if (!user || !validateCalendarOAuthState(state, request.cookies.get(GOOGLE_CALENDAR_STATE_COOKIE)?.value, user.id)) return NextResponse.json({ error: 'Invalid or expired Google Calendar connection. Please connect again.' }, { status: 400 });
     const error = searchParams.get('error');
 
     // Handle user denying access
     if (error === 'access_denied') {
       const dashboardUrl = new URL('/dashboard/settings', request.url);
-      dashboardUrl.searchParams.set('tab', 'availability');
+      dashboardUrl.searchParams.set('tab', 'integrations');
       dashboardUrl.searchParams.set('error', 'Google Calendar connection cancelled');
-      return NextResponse.redirect(dashboardUrl);
+      const response = NextResponse.redirect(dashboardUrl);
+    response.cookies.set(GOOGLE_CALENDAR_STATE_COOKIE, '', { ...googleCalendarStateCookieOptions, maxAge: 0 });
+      return response;
     }
 
     if (!code || !state) {
@@ -27,7 +33,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const userId = state;
+    const userId = user.id;
 
     // Exchange authorization code for tokens
     const tokens = await exchangeCodeForTokens(code);
@@ -52,15 +58,19 @@ export async function GET(request: NextRequest) {
 
     // Redirect back to settings page with success message
     const dashboardUrl = new URL('/dashboard/settings', request.url);
-    dashboardUrl.searchParams.set('tab', 'availability');
+    dashboardUrl.searchParams.set('tab', 'integrations');
     dashboardUrl.searchParams.set('success', 'Google Calendar connected successfully!');
-    return NextResponse.redirect(dashboardUrl);
+    const response = NextResponse.redirect(dashboardUrl);
+    response.cookies.set(GOOGLE_CALENDAR_STATE_COOKIE, '', { ...googleCalendarStateCookieOptions, maxAge: 0 });
+    return response;
   } catch (error) {
     console.error('Error handling Google Calendar callback:', error);
     
     const dashboardUrl = new URL('/dashboard/settings', request.url);
-    dashboardUrl.searchParams.set('tab', 'availability');
+    dashboardUrl.searchParams.set('tab', 'integrations');
     dashboardUrl.searchParams.set('error', 'Failed to connect Google Calendar');
-    return NextResponse.redirect(dashboardUrl);
+    const response = NextResponse.redirect(dashboardUrl);
+    response.cookies.set(GOOGLE_CALENDAR_STATE_COOKIE, '', { ...googleCalendarStateCookieOptions, maxAge: 0 });
+    return response;
   }
 }

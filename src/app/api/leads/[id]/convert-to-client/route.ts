@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { resolveAppBaseUrl } from '@/lib/app-url';
+import { ensureLeadClient } from '@/services/lead-conversion';
 
 export async function POST(
   req: NextRequest,
@@ -28,34 +29,7 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
-    if (lead.clientId) {
-      return NextResponse.json(
-        { error: 'Lead has already been converted to a client' },
-        { status: 400 }
-      );
-    }
-
-    // Create a new client from the lead
-    const client = await prisma.client.create({
-      data: {
-        companyId: lead.companyId,
-        assignedToId: lead.assignedToId,
-        contactName: lead.name,
-        email: lead.email,
-        phone: lead.phone,
-        companyName: lead.companyName,
-        notes: lead.notes,
-        isLead: false, // This is now a client, not a lead
-        source: lead.source || 'Converted From Lead',
-        convertedFromLead: true,
-        status: 'Converted From Lead',
-      },
-    });
-
-    // Delete the lead after conversion
-    await prisma.lead.delete({
-      where: { id },
-    });
+    const client = await prisma.$transaction((tx) => ensureLeadClient(tx, lead.id));
 
     // If redirect is requested, redirect to the new client's page
     const formData = await req.formData().catch(() => null);
@@ -67,11 +41,13 @@ export async function POST(
     return NextResponse.json({
       success: true,
       clientId: client.id,
+      reused: Boolean(lead.clientId),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to convert lead to client';
     console.error('Error converting lead to client:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to convert lead to client' },
+      { error: message },
       { status: 500 }
     );
   }

@@ -61,10 +61,17 @@ const handler = NextAuth({
 
         try {
           const user = await prisma.user.findUnique({
-            where: { email: credentials.email }
+            where: { email: credentials.email },
+            select: {
+              id: true,
+              email: true,
+              name: true,
+              password: true,
+              isConfirmed: true,
+            },
           });
 
-          if (!user || !user.password) {
+          if (!user || !user.password || !user.isConfirmed) {
             return null;
           }
 
@@ -95,7 +102,7 @@ const handler = NextAuth({
     },
     async redirect({ url, baseUrl }) {
       // Always redirect to onboarding after login
-      return baseUrl + "/dashboard/onboarding";
+      return baseUrl + "/onboarding";
     },
   },
 });

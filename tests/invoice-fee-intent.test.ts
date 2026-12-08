@@ -1,0 +1,10 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+const state=vi.hoisted(()=>{process.env.STRIPE_SECRET_KEY='sk_test_mock';return {create:vi.fn(),db:{invoice:{findUnique:vi.fn()},user:{findUnique:vi.fn()},company:{findUnique:vi.fn()},recurringInvoice:{findUnique:vi.fn()},payment:{findFirst:vi.fn().mockResolvedValue(null),create:vi.fn(),update:vi.fn()}}};});
+vi.mock('stripe',()=>({default:class {paymentIntents={create:state.create};}}));
+vi.mock('@/lib/prisma',()=>({default:state.db}));
+vi.mock('@/lib/auth',()=>({getCurrentUser:vi.fn().mockResolvedValue(null)}));
+import { POST } from '@/app/api/payments/create-intent/route';
+beforeEach(()=>{vi.clearAllMocks();state.db.user.findUnique.mockResolvedValue({id:'u',companyId:'c'});state.db.payment.create.mockResolvedValue({id:'pay',metadata:{}});state.create.mockResolvedValue({id:'pi_mock',client_secret:'mock_secret'});});
+describe('payment intent invoice fee precedence',()=>{
+ it.each([['client_pays','business_absorbs',false,true],['business_absorbs','client_pays',true,false]])('charges saved %s despite workspace %s',async(saved,company,flag,expected)=>{state.db.invoice.findUnique.mockResolvedValue({id:'inv',userId:'u',clientId:'client',total:100,status:'OPEN',currency:'USD',stripeFeeResponsibility:saved,items:[{unitPrice:100,quantity:1,taxRate:0,total:100}]});state.db.company.findUnique.mockResolvedValue({stripeAccountId:'acct_mock',stripeFeeResponsibility:company});const response=await POST(new Request('http://localhost/api/payments/create-intent',{method:'POST',body:JSON.stringify({invoiceId:'inv',amount:1,applyStripeFee:flag,paymentMethod:'card'})}));expect(response.status).toBe(200);const result=await response.json();expect(result.applyStripeFee).toBe(expected);expect(result.baseAmountCents).toBe(10000);expect(state.create).toHaveBeenCalledWith(expect.objectContaining({amount:result.amountCents,metadata:expect.objectContaining({applyStripeFee:String(expected)})}),{stripeAccount:'acct_mock'});expect(expected?result.amountCents>10000:result.amountCents===10000).toBe(true);});
+});

@@ -1,3 +1,6 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
 import Link from 'next/link';
 import { Package, Plus } from 'lucide-react';
 import { getCurrentUser } from '@/lib/auth';
@@ -8,7 +11,7 @@ import { ProductActions } from './ProductActions';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ProductsPage() {
+export default async function ProductsPage({ searchParams }: { searchParams?: Promise<ListQuery> }) {
   const user = await getCurrentUser();
   if (!user) {
     return <div className="p-8 text-center text-sm font-medium text-rose-600">Not authenticated</div>;
@@ -40,13 +43,15 @@ export default async function ProductsPage() {
     tags: parseProductList(product.tags),
   }));
 
+  const range = queryWindow(formattedProducts.length, await searchParams);
+  const visibleRows = formattedProducts.slice(range.start, range.end);
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold text-zinc-900">Products</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Catalog of products used by the billing APIs. Use the dedicated New Product page to add a record.
+            Reusable products for invoices and recurring invoices. Add a product to get started.
           </p>
         </div>
         <div className="flex justify-end">
@@ -63,20 +68,19 @@ export default async function ProductsPage() {
       {formattedProducts.length === 0 ? (
         <div className="rounded-lg border-2 border-dashed border-zinc-200 bg-white p-12 text-center">
           <Package className="mx-auto h-12 w-12 text-zinc-400" />
-          <h3 className="mt-4 text-lg font-medium text-zinc-900">No products yet</h3>
-          <p className="mt-2 text-sm text-zinc-500">Create a product via the admin product API to get started.</p>
+          <h3 className="mt-4 text-lg font-medium text-zinc-900">No products</h3>
           <Link
             href="/dashboard/products/new"
             className="mt-6 inline-flex items-center gap-2 rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-primary-700"
           >
             <Plus className="h-4 w-4" />
-            Seed Catalog
+            Add Product
           </Link>
         </div>
       ) : (
         <div className="rounded-lg border border-zinc-200 bg-white shadow-sm">
-          <div className="relative max-h-[70vh] overflow-x-auto overflow-y-auto">
-            <table className="min-w-full divide-y divide-zinc-200">
+          <div className="min-w-0">
+            <RecordTable columns={['Product','Type','Status','Price','Interval','Tags','Updated','Actions']} optional={['Tags', 'Updated']} className="w-full divide-y divide-zinc-200">
               <thead className="bg-zinc-50 text-xs uppercase tracking-[0.2em] text-zinc-500">
                 <tr>
                   <th className="px-6 py-3 text-left font-medium">Product</th>
@@ -90,7 +94,7 @@ export default async function ProductsPage() {
                 </tr>
               </thead>
             <tbody className="divide-y divide-zinc-200 bg-white text-sm">
-              {formattedProducts.map((product) => (
+              {visibleRows.map((product) => (
                 <tr key={product.id} className="hover:bg-zinc-50">
                   <td className="whitespace-nowrap px-6 py-4">
                     <p className="font-medium text-brand-primary-600 hover:text-brand-primary-700">{product.name}</p>
@@ -134,10 +138,11 @@ export default async function ProductsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </RecordTable>
         </div>
       </div>
       )}
+      <QueryPagination range={range} />
     </div>
   );
 }

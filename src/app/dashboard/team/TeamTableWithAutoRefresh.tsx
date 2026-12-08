@@ -1,4 +1,6 @@
 'use client';
+import { ListPagination, useListPage } from '@/components/lists/ListPagination';
+import { RecordTable } from '@/components/lists/RecordTable';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { DeleteUserButton } from '@/app/dashboard/admin/users/DeleteUserButton';
@@ -22,6 +24,7 @@ type Member = {
 
 type Props = {
   members: Member[];
+  switchableIds: string[];
 };
 
 const getInitials = (name?: string | null, email?: string) => {
@@ -52,7 +55,7 @@ const formatPosition = (member: Member) => {
   return member.role === 'OWNER' ? 'Owner' : '—';
 };
 
-export function TeamTableWithAutoRefresh({ members }: Props) {
+export function TeamTableWithAutoRefresh({ members, switchableIds }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isDeleting, setIsDeleting] = useState(false);
@@ -84,7 +87,8 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
     ownerMember,
     filteredMembers,
   ]);
-  const selectableMembers = useMemo(() => filteredMembers, [filteredMembers]);
+  const pagination = useListPage(displayMembers);
+  const selectableMembers = pagination.visible.filter(member => member.role !== 'OWNER');
 
   const toggleOne = (id: string, checked: boolean) => {
     setSelectedIds((prev) => {
@@ -107,7 +111,7 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
     if (!selectedIds.size) return;
     setIsDeleting(true);
     try {
-      const ids = Array.from(selectedIds);
+      const ids = selectableMembers.filter(member => selectedIds.has(member.id)).map(member => member.id);
       const results = await Promise.all(
         ids.map(async (id) => {
           const res = await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
@@ -164,9 +168,10 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
         <div className="mb-0 text-xs uppercase tracking-[0.2em] text-zinc-500">Team Members</div>
       </div>
 
+      <ListPagination range={pagination.range} onChange={(page, size) => { setSelectedIds(new Set()); pagination.changePage(page, size); }} />
       {/* Mobile Card View */}
       <div className="space-y-4 md:hidden px-4 pb-4">
-        {displayMembers.map((member) => {
+        {pagination.visible.map((member) => {
           const isOwner = member.role === 'OWNER';
           const positionName = formatPosition(member);
           const isExec = positionName.toLowerCase().includes('executive') || positionName.toLowerCase().includes('director');
@@ -224,14 +229,14 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
               <div className="flex flex-wrap gap-2">
                 {!isOwner && (
                   <>
-                    <button
+                    {member.isConfirmed && switchableIds.includes(member.id) && (<button
                       onClick={() => generateMagicLink(member.id)}
                       disabled={generatingFor === member.id}
                       className="inline-flex items-center justify-center rounded border border-brand-primary-200 bg-white px-3 py-1.5 text-brand-primary-600 hover:bg-brand-primary-50 disabled:opacity-50"
                     >
                       <LinkIcon size={18} />
-                    </button>
-                    <ImpersonateUserButton userId={member.id} userName={member.name ?? member.email} />
+                    </button>)}
+                    {switchableIds.includes(member.id) && <ImpersonateUserButton userId={member.id} userName={member.name || member.email} />}
                   </>
                 )}
                 <Link
@@ -276,8 +281,8 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
 
       {/* Desktop Table View */}
       <div className="hidden md:block rounded-2xl border border-zinc-200 bg-white shadow-sm">
-        <div className="relative max-h-[70vh] overflow-x-auto overflow-y-auto">
-          <table className="w-full min-w-[820px]">
+        <div className="min-w-0">
+          <RecordTable columns={['Name','Email','Role','Position','Status','Actions']} optional={['Position']} className="w-full divide-y divide-zinc-200">
             <thead className="sticky top-0 z-10 border-b border-zinc-200 bg-zinc-50">
               <tr>
               <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-zinc-500">
@@ -301,7 +306,7 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 bg-white">
-            {displayMembers.map((member) => {
+            {pagination.visible.map((member) => {
               const isOwner = member.role === 'OWNER';
               const positionName = formatPosition(member);
               const isExec = positionName.toLowerCase().includes('executive') || positionName.toLowerCase().includes('director');
@@ -366,15 +371,15 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
                       </div>
                     ) : (
                       <div className="flex flex-wrap justify-end gap-2">
-                        <button
+                        {member.isConfirmed && switchableIds.includes(member.id) && (<button
                           onClick={() => generateMagicLink(member.id)}
                           disabled={generatingFor === member.id}
                           className="inline-flex items-center justify-center rounded border border-brand-primary-200 bg-white px-3 py-1.5 text-brand-primary-600 hover:bg-brand-primary-50 disabled:opacity-50"
                           title="Generate magic login link"
                         >
                           <LinkIcon size={20} />
-                        </button>
-                        <ImpersonateUserButton userId={member.id} userName={member.name ?? member.email} />
+                        </button>)}
+                        {switchableIds.includes(member.id) && <ImpersonateUserButton userId={member.id} userName={member.name || member.email} />}
                         <Link
                           href={`/dashboard/team/${member.id}`}
                           className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-50"
@@ -398,7 +403,7 @@ export function TeamTableWithAutoRefresh({ members }: Props) {
               </tr>
             )}
             </tbody>
-          </table>
+          </RecordTable>
         </div>
       </div>
 

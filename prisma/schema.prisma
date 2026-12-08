@@ -57,6 +57,35 @@ enum ProductInterval {
   YEAR
 }
 
+enum InventoryItemStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+  SOLD
+}
+
+enum ListingType {
+  CLASSIFIED
+  FIXED_PRICE
+  AUCTION
+}
+
+enum ListingVisibility {
+  PRIVATE
+  LINK_ONLY
+  EMBEDDED
+  PUBLIC
+}
+
+enum ListingStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  CLOSED
+  SOLD
+  EXPIRED
+}
+
 enum PaymentProvider {
   stripe
   manual
@@ -92,6 +121,11 @@ enum StripeWebhookStatus {
 enum StripeFeeResponsibility {
   business_absorbs
   client_pays
+}
+
+enum OutboundEmailProvider {
+  clientwave
+  google
 }
 
 model StripeWebhookEndpoint {
@@ -157,14 +191,19 @@ model User {
   invoices                Invoice[]
   recurringInvoices       RecurringInvoice[]
   opportunities           Opportunity[] // Added for opportunity tracking
+  searchOpportunities     SearchOpportunity[]
+  websiteSearchCampaigns  WebsiteSearchCampaign[]
   Session                 Session[]
   passwordResetTokens     PasswordResetToken[]
   proposals               Proposal[]
   contracts               Contract[]
+  inventoryItems          InventoryItem[]
+  listings                Listing[]
   pushSubscriptions       PushSubscription[]
   sentMessages            Message[]                @relation("SentMessages")
   readMessages            Message[]                @relation("ReadMessages")
   resourceAcknowledgments ResourceAcknowledgment[]
+  bookingWidgetConfigs    BookingWidgetConfig[]
   availabilities          Availability[]
   bookings                Booking[]
   // Google Calendar OAuth fields
@@ -173,6 +212,7 @@ model User {
   googleAccessToken       String? // Short-lived access token (expires in 1 hour)
   googleTokenExpiresAt    DateTime? // When access token expires
   googleCalendarEmail     String? // Email of connected Google account
+  outboundEmailProvider   OutboundEmailProvider    @default(clientwave)
   // Google Calendar Watch/Webhook fields
   googleWatchChannelId    String? // Unique channel ID for push notifications
   googleWatchResourceId   String? // Resource ID returned by Google
@@ -180,6 +220,21 @@ model User {
 
   // User-level onboarding
   isOnboarded Boolean @default(false)
+  schedulingEventsOwned SchedulingEventType[]
+  schedulingHosts SchedulingHost[]
+  bookingParticipants BookingParticipant[]
+  availabilityExceptions AvailabilityException[]
+  googleSyncPageToken String?
+  googleSyncFullSince DateTime?
+  googleLastSyncAttemptAt DateTime?
+  googleSyncToken String?
+  googleWatchToken String?
+  googleLastSyncedAt DateTime?
+  googleSyncError String?
+
+  googleSyncRequestedAt DateTime?
+  googleSyncLeaseUntil DateTime?
+
 }
 
 model Lead {
@@ -209,9 +264,260 @@ model Lead {
   // When converted to client
   clientId String? @unique
   client   Client? @relation(fields: [clientId], references: [id])
+  proposals Proposal[]
+  searchOpportunities SearchOpportunity[]
 
   @@index([companyId])
   @@index([assignedToId])
+}
+
+enum SearchOpportunityStatus {
+  NEW
+  SAVED
+  REVIEWING
+  CONTACTED
+  REPLIED
+  APPLIED
+  INTERVIEWING
+  WON
+  LOST
+  IGNORED
+}
+
+enum WebsiteSearchCampaignStatus {
+  DRAFT
+  QUEUED
+  DISCOVERING
+  AUDITING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum WebsiteCandidateStatus {
+  DISCOVERED
+  VALIDATING
+  VALID
+  INVALID
+  DUPLICATE
+  AUDIT_QUEUED
+  AUDITING
+  AUDITED
+  FAILED
+}
+
+enum WebsiteAuditRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  TIMED_OUT
+}
+
+enum WebsiteAuditPageType {
+  HOMEPAGE
+  CONTACT
+  ABOUT
+  SERVICE
+  OTHER
+}
+
+enum WebsiteAuditIssueSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+model SearchOpportunity {
+  id                 String                    @id @default(cuid())
+  userId             String
+  companyId          String
+  leadId             String?
+  clientId           String?
+  title              String
+  companyName        String?
+  contactName        String?
+  email              String?
+  phone              String?
+  companyWebsite     String?
+  addressLine1       String?
+  addressLine2       String?
+  city               String?
+  state              String?
+  postalCode         String?
+  country            String?
+  source             String
+  sourceType         String
+  externalId         String?
+  url                String?
+  description        String?
+  employmentType     String?
+  opportunityType    String?
+  location           String?
+  remoteStatus       String?
+  compensationText   String?
+  compensationMin    Float?
+  compensationMax    Float?
+  datePosted         DateTime?
+  dateFound          DateTime?
+  score              Float?
+  status             SearchOpportunityStatus  @default(NEW)
+  tags               String[]                 @default([])
+  rawPayload         Json?
+  notes              String?
+  lastSeenAt         DateTime                 @default(now())
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead    Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client  Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([companyId])
+  @@index([leadId])
+  @@index([source, externalId])
+  @@index([companyName, title, url])
+}
+
+model WebsiteSearchCampaign {
+  id                String                      @id @default(cuid())
+  userId            String
+  companyId         String
+  name              String
+  industry          String
+  location          String?
+  keywords          String[]                    @default([])
+  maxDomains        Int                         @default(25)
+  status            WebsiteSearchCampaignStatus @default(DRAFT)
+  discoveryProvider String
+  startedAt         DateTime?
+  completedAt       DateTime?
+  lastRunAt         DateTime?
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company    Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  candidates WebsiteCandidate[]
+  auditRuns  WebsiteAuditRun[]
+
+  @@index([userId])
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
+}
+
+model WebsiteCandidate {
+  id                   String                 @id @default(cuid())
+  campaignId           String
+  businessName         String?
+  originalUrl          String
+  normalizedDomain     String
+  homepageUrl          String?
+  source               String
+  sourceQuery          String
+  locationHint         String?
+  industryHint         String?
+  status               WebsiteCandidateStatus @default(DISCOVERED)
+  validationReason     String?
+  validationConfidence Float?
+  industryMatched      Boolean?
+  locationMatched      Boolean?
+  hasContactPath       Boolean?
+  contactPathSummary   String?
+  lastValidatedAt      DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  campaign  WebsiteSearchCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  auditRuns WebsiteAuditRun[]
+
+  @@unique([campaignId, normalizedDomain])
+  @@index([campaignId])
+  @@index([normalizedDomain])
+  @@index([status])
+  @@index([normalizedDomain, createdAt])
+}
+
+model WebsiteAuditRun {
+  id                    String                @id @default(cuid())
+  candidateId           String
+  campaignId            String
+  status                WebsiteAuditRunStatus @default(QUEUED)
+  startedAt             DateTime?
+  completedAt           DateTime?
+  overallScore          Float?
+  auditHealthScore      Float?
+  opportunityScore      Float?
+  seoScore              Float?
+  conversionScore       Float?
+  trustScore            Float?
+  mobileBasicsScore     Float?
+  contactabilityScore   Float?
+  summary               String?
+  rawResult             Json?
+  errorMessage          String?
+  qualificationStatus   String?
+  qualificationReasons  String[]              @default([])
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  campaign WebsiteSearchCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  candidate WebsiteCandidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  pages     WebsiteAuditPage[]
+  issues    WebsiteAuditIssue[]
+
+  @@index([campaignId])
+  @@index([candidateId])
+  @@index([status])
+  @@index([candidateId, createdAt])
+}
+
+model WebsiteAuditPage {
+  id             String              @id @default(cuid())
+  auditRunId     String
+  url            String
+  pageType       WebsiteAuditPageType
+  statusCode     Int?
+  title          String?
+  loadTimeMs     Int?
+  htmlSize       Int?
+  screenshotPath String?
+  rawResult      Json?
+  createdAt      DateTime            @default(now())
+
+  auditRun WebsiteAuditRun   @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  issues   WebsiteAuditIssue[]
+
+  @@index([auditRunId])
+  @@index([auditRunId, pageType])
+}
+
+model WebsiteAuditIssue {
+  id             String                    @id @default(cuid())
+  auditRunId     String
+  auditPageId    String?
+  code           String
+  category       String
+  severity       WebsiteAuditIssueSeverity
+  confidence     Float?
+  title          String
+  description    String
+  evidence       Json?
+  recommendation String?
+  createdAt      DateTime                  @default(now())
+
+  auditRun  WebsiteAuditRun   @relation(fields: [auditRunId], references: [id], onDelete: Cascade)
+  auditPage WebsiteAuditPage? @relation(fields: [auditPageId], references: [id], onDelete: SetNull)
+
+  @@index([auditRunId])
+  @@index([auditPageId])
+  @@index([severity])
+  @@index([auditRunId, severity])
 }
 
 model Client {
@@ -246,6 +552,7 @@ model Client {
   proposals         Proposal[]
   contracts         Contract[]
   opportunities     Opportunity[] // Added for opportunity tracking
+  searchOpportunities SearchOpportunity[]
   lead              Lead? // one-to-one back to original lead (if converted)
   payments          Payment[]
 
@@ -314,6 +621,7 @@ model Invoice {
   client                Client?           @relation(fields: [clientId], references: [id], onDelete: Cascade)
   user                  User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   items                 InvoiceItem[]
+  stripeFeeResponsibility StripeFeeResponsibility?
   recurring             Boolean           @default(false)
   recurringInterval     String?
   recurringDayOfMonth   Int?
@@ -333,6 +641,8 @@ model Invoice {
   @@index([userId])
   @@index([clientId])
   @@index([parentInvoiceId])
+  appointmentBooking Booking?
+
 }
 
 model RecurringInvoice {
@@ -341,6 +651,7 @@ model RecurringInvoice {
   clientId              String
   title                 String
   amount                Float
+  items                 Json?
   currency              String    @default("USD")
   interval              String
   dayOfMonth            Int?
@@ -352,6 +663,7 @@ model RecurringInvoice {
   autoPayEnabled        Boolean   @default(false)
   stripePaymentMethodId String?
   stripeCustomerId      String?
+  stripeFeeResponsibility StripeFeeResponsibility @default(business_absorbs)
   lastPaymentError      String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
@@ -366,6 +678,7 @@ model RecurringInvoice {
 model InvoiceItem {
   id          String   @id @default(cuid())
   invoiceId   String
+  productId   String?
   name        String
   description String?
   quantity    Int      @default(1)
@@ -375,14 +688,17 @@ model InvoiceItem {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
   @@index([invoiceId])
+  @@index([productId])
 }
 
 model Proposal {
   id            String         @id @default(cuid())
   userId        String
-  clientId      String
+  clientId      String?
+  leadId        String?
   title         String
   description   String?
   scope         String? // rich text or JSON for detailed scope
@@ -403,13 +719,15 @@ model Proposal {
   updatedAt     DateTime       @updatedAt
   invoiceId     String?        @unique // link to generated invoice
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  client        Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client        Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  lead          Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
   invoice       Invoice?       @relation("ProposalInvoiceConversion", fields: [invoiceId], references: [id])
   originInvoice Invoice?       @relation("InvoiceProposalOrigin")
   contract      Contract? // one-to-one: proposal can be converted to contract
 
   @@index([userId])
   @@index([clientId])
+  @@index([leadId])
   @@index([invoiceId])
 }
 
@@ -544,6 +862,7 @@ model Company {
   zelleHandle                  String?
   mailToAddressEnabled         Boolean              @default(false)
   mailToAddressTo              String?
+  customPaymentInstructions    String?
   trackdriveLeadToken          String?
   trackdriveLeadEnabled        Boolean              @default(false)
   addressLine1                 String?
@@ -568,13 +887,19 @@ model Company {
   owner                        User?                @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   users                        User[]               @relation("CompanyMembers")
   leads                        Lead[]
+  searchOpportunities          SearchOpportunity[]
+  websiteSearchCampaigns       WebsiteSearchCampaign[]
   clients                      Client[]
   positions                    Position[]
   resources                    Resource[]
+  inventoryItems               InventoryItem[]
+  listings                     Listing[]
   messages                     Message[]
   pushSubscriptions            PushSubscription[]
   createdAt                    DateTime             @default(now())
   updatedAt                    DateTime             @updatedAt
+  schedulingEventTypes SchedulingEventType[]
+
 }
 
 model Position {
@@ -608,11 +933,71 @@ model Product {
   sortOrder       Int              @default(0)
   stripeProductId String?
   stripePriceId   String?
+  invoiceItems    InvoiceItem[]
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @default(now()) @updatedAt
 
   @@index([status])
   @@index([type])
+}
+
+model InventoryItem {
+  id             String              @id @default(cuid())
+  companyId      String?
+  userId         String?
+  title          String
+  slug           String
+  description    String?
+  category       String?
+  condition      String?
+  location       String?
+  sku            String?
+  vin            String?
+  serialNumber   String?
+  estimatedValue Int?
+  images         Json?
+  metadata       Json?
+  status         InventoryItemStatus @default(DRAFT)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  company        Company?            @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  user           User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  listings       Listing[]
+
+  @@index([companyId])
+  @@index([userId])
+  @@index([slug])
+  @@index([status])
+}
+
+model Listing {
+  id                  String            @id @default(cuid())
+  inventoryItemId     String
+  companyId           String?
+  userId              String?
+  slug                String            @unique
+  listingType         ListingType       @default(CLASSIFIED)
+  visibility          ListingVisibility @default(LINK_ONLY)
+  status              ListingStatus     @default(DRAFT)
+  titleOverride       String?
+  descriptionOverride String?
+  price               Int?
+  currency            String            @default("usd")
+  contactEnabled      Boolean           @default(true)
+  offerEnabled        Boolean           @default(false)
+  publishedAt         DateTime?
+  expiresAt           DateTime?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  company             Company?          @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  user                User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  inventoryItem       InventoryItem     @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([userId])
+  @@index([inventoryItemId])
+  @@index([status])
+  @@index([visibility])
 }
 
 model Resource {
@@ -659,6 +1044,33 @@ model Availability {
   @@unique([userId, dayOfWeek])
 }
 
+model BookingWidgetConfig {
+  id                        String   @id @default(cuid())
+  userId                    String
+  widgetKey                 String   @default("default")
+  logoUrl                   String?
+  headingMeetingType        String?
+  headingYourInformation    String?
+  headingChooseDay          String?
+  headingAvailableSlots     String?
+  labelPhone                String?
+  labelVideo                String?
+  labelInPerson             String?
+  descriptionPhone          String?
+  descriptionVideo          String?
+  descriptionInPerson       String?
+  allowedMeetingTypes       String[] @default(["phone", "video", "inperson"])
+  requireMeetingTypeChoice  Boolean  @default(true)
+  durationOptions           String[] @default(["15", "30", "45", "60", "90", "120"])
+  defaultTimeZone           String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  user                      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, widgetKey])
+  @@index([userId])
+}
+
 model Booking {
   id          String   @id @default(cuid())
   userId      String
@@ -674,6 +1086,26 @@ model Booking {
 
   @@index([userId])
   @@index([startTime])
+  eventTypeId String?
+  eventType SchedulingEventType? @relation(fields: [eventTypeId], references: [id], onDelete: SetNull)
+  participants BookingParticipant[]
+  notifications BookingNotification[]
+  invoiceId String? @unique
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  manageTokenHash String? @unique
+  manageTokenExpiresAt DateTime?
+  paymentExpiresAt DateTime?
+  intakeAnswers Json @default("[]")
+  priceCents Int @default(0)
+  currency String @default("usd")
+  googleSyncError String?
+  cancelledAt DateTime?
+  cancelReason String?
+  updatedAt DateTime @default(now()) @updatedAt
+
+  bufferMinutes Int @default(0)
+  requestKey String? @unique
+
 }
 
 model Message {
@@ -764,4 +1196,96 @@ enum InvoiceStatus {
   VOID
   PARTIALLY_REFUNDED
   REFUNDED
+}
+
+
+model SchedulingEventType {
+  id String @id @default(cuid())
+  companyId String
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ownerId String
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  slug String @unique
+  name String
+  description String?
+  mode String @default("INDIVIDUAL")
+  timezone String @default("America/Los_Angeles")
+  duration Int @default(30)
+  buffer Int @default(0)
+  noticeMinutes Int @default(60)
+  horizonDays Int @default(60)
+  priceCents Int @default(0)
+  currency String @default("usd")
+  location String?
+  intakeQuestions Json @default("[]")
+  reminderMinutes Json @default("[1440,60]")
+  active Boolean @default(true)
+  hosts SchedulingHost[]
+  bookings Booking[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  @@index([companyId, active])
+}
+
+model SchedulingHost {
+  eventTypeId String
+  userId String
+  eventType SchedulingEventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedCount Int @default(0)
+  lastAssignedAt DateTime?
+  createdAt DateTime @default(now())
+  @@id([eventTypeId, userId])
+  @@index([userId])
+}
+
+model AvailabilityException {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date String
+  closed Boolean @default(true)
+  windows Json @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  @@unique([userId, date])
+}
+
+model BookingParticipant {
+  bookingId String
+  userId String
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  googleEventId String?
+  googleEtag String?
+  lastSyncedAt DateTime?
+  @@id([bookingId, userId])
+  @@index([userId])
+  @@index([userId, googleEventId])
+}
+
+model BookingNotification {
+  id String @id @default(cuid())
+  bookingId String
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  key String @unique
+  kind String
+  dueAt DateTime
+  status String @default("PENDING")
+  attempts Int @default(0)
+  firstAttemptAt DateTime?
+  lockedAt DateTime?
+  sentAt DateTime?
+  error String?
+  payload Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  @@index([status, dueAt])
+}
+
+model RateLimitBucket {
+  id String @id
+  count Int @default(0)
+  expiresAt DateTime
+  @@index([expiresAt])
 }

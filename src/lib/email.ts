@@ -1,3 +1,6 @@
+import { resolveInvoicePaymentMethods } from '@/lib/invoice-presentation';
+import { escapeHtml } from '@/lib/escape-html';
+import { resolveInvoiceFeeMode } from '@/lib/invoice-fees';
 // src/lib/email.ts
 import { Resend } from 'resend';
 import React from 'react';
@@ -9,12 +12,57 @@ import prisma from '@/lib/prisma';
 import crypto from 'crypto';
 import { resolveAppBaseUrl } from '@/lib/app-url';
 import { getStripeFeeConfig, getStripeFeeConfigForMethod } from '@/lib/payments/stripe-fees';
+import { getValidAccessToken } from '@/lib/google-calendar';
+import { buildProposalPartyAddress, resolveProposalParty } from '@/lib/proposal-party';
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-const defaultFrom = process.env.RESEND_FROM || 'no-reply@clientwave.app';
+const resendClient = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 const adminAlertEmail = process.env.REGISTRATION_ALERT_EMAIL || 'petere2103@gmail.com';
 const emailsEnabled =
   process.env.NODE_ENV !== 'development' || process.env.ENABLE_DEV_EMAIL === 'true';
+
+export type EmailFromCategory = 'system' | 'auth' | 'billing' | 'booking' | 'ops';
+
+const DEFAULT_FROM_EMAIL = 'hello@clientwave.app';
+const DEFAULT_FROM_DISPLAY = 'ClientWave';
+
+const withDefaultDisplayName = (fromAddress: string, displayName = DEFAULT_FROM_DISPLAY) => {
+  const trimmed = fromAddress.trim();
+  if (!trimmed) return `${displayName} <${DEFAULT_FROM_EMAIL}>`;
+  if (trimmed.includes('<') && trimmed.includes('>')) return trimmed;
+  const emailLike = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailLike.test(trimmed)) return trimmed;
+  return `${displayName} <${trimmed}>`;
+};
+
+export const resolveFromAddress = (category: EmailFromCategory = 'system') => {
+  const specific = {
+    system: process.env.RESEND_FROM_SYSTEM,
+    auth: process.env.RESEND_FROM_AUTH,
+    billing: process.env.RESEND_FROM_BILLING,
+    booking: process.env.RESEND_FROM_BOOKING,
+    ops: process.env.RESEND_FROM_OPS,
+  }[category];
+  return withDefaultDisplayName(
+    specific || process.env.RESEND_FROM || `${DEFAULT_FROM_DISPLAY} <${DEFAULT_FROM_EMAIL}>`,
+  );
+};
+
+const extractEmailAddress = (fromAddress: string) => {
+  const bracketMatch = fromAddress.match(/<([^>]+)>/);
+  if (bracketMatch?.[1]) return bracketMatch[1].trim();
+  return fromAddress.trim();
+};
+
+export const resolveFromDisplayName = (
+  displayName?: string | null,
+  category: EmailFromCategory = 'system',
+) => {
+  const resolved = resolveFromAddress(category);
+  const email = extractEmailAddress(resolved);
+  const safeName = typeof displayName === 'string' ? displayName.trim().replace(/"/g, "'") : '';
+  if (!safeName) return resolved;
+  return `${safeName} <${email}>`;
+};
 
 const DEFAULT_BUTTON_COLOR = '#1d4ed8';
 const PRIMARY_COLOR_MAP: Record<string, string> = {
@@ -85,12 +133,261 @@ const resolveReplyToEmail = (user: any): string | undefined => {
   return userEmail || undefined;
 };
 
-export async function sendEmail(payload: Parameters<typeof resend.emails.send>[0]) {
+type ResendEmailPayload = Parameters<Resend['emails']['send']>[0];
+
+export async function sendEmail(payload: ResendEmailPayload) {
   if (!emailsEnabled) {
     console.log('[Email suppressed in dev]', payload.subject || 'No subject', payload.to);
     return;
   }
-  await resend.emails.send(payload);
+  if (!resendClient) {
+    console.warn('[Email skipped] Resend client not initialized (RESEND_API_KEY missing)');
+    return;
+  }
+  await resendClient.emails.send(payload);
+}
+
+const normalizeRecipientList = (value: unknown): string[] => {
+  if (!value) return [];
+  if (Array.isArray(value)) {
+    return value
+      .flatMap((entry) => normalizeRecipientList(entry))
+      .filter(Boolean);
+  }
+  if (typeof value === 'string') {
+    return value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  }
+  if (typeof value === 'object' && value !== null && 'email' in (value as Record<string, unknown>)) {
+    const email = (value as { email?: unknown }).email;
+    return typeof email === 'string' && email.trim() ? [email.trim()] : [];
+  }
+  return [];
+};
+
+const toBase64Url = (value: string) =>
+  Buffer.from(value, 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+
+const formatMimeHeader = (name: string, value: string) => `${name}: ${value}`.trim();
+
+const resolveGmailFromHeader = (fromValue: unknown, gmailAddress: string) => {
+  const normalizedGmail = gmailAddress.trim();
+  if (!normalizedGmail) return '';
+  if (typeof fromValue !== 'string' || !fromValue.trim()) {
+    return normalizedGmail;
+  }
+  const from = fromValue.trim();
+  const email = extractEmailAddress(from).toLowerCase();
+  if (email === normalizedGmail.toLowerCase()) return from;
+  const displayNameMatch = from.match(/^([^<]+)</);
+  const displayName = displayNameMatch?.[1]?.trim();
+  if (!displayName) return normalizedGmail;
+  return `${displayName} <${normalizedGmail}>`;
+};
+
+const buildGmailRawMessage = ({
+  payload,
+  gmailAddress,
+}: {
+  payload: ResendEmailPayload;
+  gmailAddress: string;
+}) => {
+  const toRecipients = normalizeRecipientList(payload.to);
+  const ccRecipients = normalizeRecipientList((payload as any).cc);
+  const bccRecipients = normalizeRecipientList((payload as any).bcc);
+  const subject = typeof payload.subject === 'string' ? payload.subject : '';
+  const html = typeof (payload as any).html === 'string' ? (payload as any).html : '';
+  const text =
+    typeof (payload as any).text === 'string'
+      ? (payload as any).text
+      : html
+      ? html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+      : '';
+  const replyTo = typeof (payload as any).replyTo === 'string' ? (payload as any).replyTo : '';
+  const fromHeader = resolveGmailFromHeader((payload as any).from, gmailAddress);
+  const attachments = Array.isArray((payload as any).attachments) ? (payload as any).attachments : [];
+  const dateHeader = new Date().toUTCString();
+
+  const baseHeaders = [
+    formatMimeHeader('MIME-Version', '1.0'),
+    formatMimeHeader('Date', dateHeader),
+    formatMimeHeader('From', fromHeader || gmailAddress),
+    formatMimeHeader('To', toRecipients.join(', ')),
+    ccRecipients.length ? formatMimeHeader('Cc', ccRecipients.join(', ')) : '',
+    bccRecipients.length ? formatMimeHeader('Bcc', bccRecipients.join(', ')) : '',
+    replyTo ? formatMimeHeader('Reply-To', replyTo) : '',
+    formatMimeHeader('Subject', subject),
+  ].filter(Boolean);
+
+  const altBoundary = `alt_${crypto.randomUUID()}`;
+  const mixedBoundary = `mixed_${crypto.randomUUID()}`;
+  const textPart = [
+    `--${altBoundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 7bit',
+    '',
+    text,
+    '',
+  ].join('\r\n');
+  const htmlPart = [
+    `--${altBoundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: 7bit',
+    '',
+    html || text,
+    '',
+    `--${altBoundary}--`,
+    '',
+  ].join('\r\n');
+  const altBody = [textPart, htmlPart].join('\r\n');
+
+  if (!attachments.length) {
+    const message = [
+      ...baseHeaders,
+      formatMimeHeader('Content-Type', `multipart/alternative; boundary="${altBoundary}"`),
+      '',
+      altBody,
+    ].join('\r\n');
+    return toBase64Url(message);
+  }
+
+  const attachmentParts = attachments
+    .map((attachment: any) => {
+      const filename = (attachment?.filename || 'attachment').toString();
+      const contentType = (attachment?.contentType || 'application/octet-stream').toString();
+      const content =
+        typeof attachment?.content === 'string'
+          ? attachment.content
+          : Buffer.isBuffer(attachment?.content)
+          ? attachment.content.toString('base64')
+          : '';
+      const chunkedContent = content.replace(/(.{76})/g, '$1\r\n');
+      return [
+        `--${mixedBoundary}`,
+        `Content-Type: ${contentType}; name="${filename}"`,
+        `Content-Disposition: attachment; filename="${filename}"`,
+        'Content-Transfer-Encoding: base64',
+        '',
+        chunkedContent,
+        '',
+      ].join('\r\n');
+    })
+    .join('\r\n');
+
+  const message = [
+    ...baseHeaders,
+    formatMimeHeader('Content-Type', `multipart/mixed; boundary="${mixedBoundary}"`),
+    '',
+    `--${mixedBoundary}`,
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+    '',
+    altBody,
+    attachmentParts,
+    `--${mixedBoundary}--`,
+    '',
+  ].join('\r\n');
+  return toBase64Url(message);
+};
+
+const sendViaGmail = async ({
+  accessToken,
+  payload,
+  gmailAddress,
+}: {
+  accessToken: string;
+  payload: ResendEmailPayload;
+  gmailAddress: string;
+}) => {
+  const raw = buildGmailRawMessage({ payload, gmailAddress });
+  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ raw }),
+  });
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`Gmail send failed (${response.status}): ${errorText}`);
+  }
+};
+
+export async function sendEmailForUser(
+  userId: string | null | undefined,
+  payload: ResendEmailPayload,
+) {
+  if (!userId) {
+    await sendEmail(payload);
+    return;
+  }
+
+  try {
+    let userIdentity:
+      | {
+          googleCalendarConnected: boolean;
+          googleCalendarEmail: string | null;
+          outboundEmailProvider: 'clientwave' | 'google';
+          email: string | null;
+        }
+      | null = null;
+
+    try {
+      userIdentity = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          googleCalendarConnected: true,
+          googleCalendarEmail: true,
+          outboundEmailProvider: true,
+          email: true,
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string | undefined })?.code !== 'P2022') {
+        throw error;
+      }
+
+      const fallbackIdentity = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          googleCalendarConnected: true,
+          googleCalendarEmail: true,
+          email: true,
+        },
+      });
+
+      userIdentity = fallbackIdentity
+        ? {
+            ...fallbackIdentity,
+            outboundEmailProvider: fallbackIdentity.googleCalendarConnected ? 'google' : 'clientwave',
+          }
+        : null;
+    }
+
+    if (!userIdentity?.googleCalendarConnected || userIdentity.outboundEmailProvider !== 'google') {
+      await sendEmail(payload);
+      return;
+    }
+
+    const accessToken = await getValidAccessToken(userId);
+    if (!accessToken) {
+      await sendEmail(payload);
+      return;
+    }
+
+    const gmailAddress = (userIdentity.googleCalendarEmail || userIdentity.email || '').trim();
+    if (!gmailAddress) {
+      await sendEmail(payload);
+      return;
+    }
+
+    await sendViaGmail({ accessToken, payload, gmailAddress });
+  } catch (error) {
+    console.error('Gmail send path failed. Falling back to Resend.', error);
+    await sendEmail(payload);
+  }
 }
 
 export async function sendMessageEmail({
@@ -108,10 +405,15 @@ export async function sendMessageEmail({
   fromEmail?: string | null;
   fileUrl?: string;
 }) {
+  const displayFrom = resolveFromDisplayName(
+    companyName?.trim() || fromName?.trim() || DEFAULT_FROM_DISPLAY,
+    'ops',
+  );
   await sendEmail({
-    from: defaultFrom,
+    from: displayFrom,
+    replyTo: fromEmail?.trim() || undefined,
     to: [to],
-    subject: `${fromName || 'Someone'} sent a message${companyName ? ` · ${companyName}` : ''}`,
+    subject: `${fromName || 'Someone'} sent a message${companyName ? ` Â· ${companyName}` : ''}`,
     html: `
       <div style="font-family:system-ui,sans-serif; max-width:640px; margin:0 auto; padding:24px;">
         <h2 style="margin:0 0 12px; color:#111;">New message${companyName ? ` from ${companyName}` : ''}</h2>
@@ -125,7 +427,7 @@ export async function sendMessageEmail({
             ? `<p style="margin:0 0 12px;"><a href="${fileUrl}" style="color:#4f46e5; text-decoration:underline;">View attachment</a></p>`
             : ''
         }
-        <p style="margin:24px 0 0; font-size:12px; color:#94a3b8;">You’re receiving this because you’re in ${
+        <p style="margin:24px 0 0; font-size:12px; color:#94a3b8;">Youâ€™re receiving this because youâ€™re in ${
           companyName || 'your team'
         }.</p>
       </div>
@@ -148,7 +450,7 @@ export async function sendInviteEmail({
   confirmLink?: string;
   companyPrimaryColor?: string | null;
 }) {
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
+  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app';
   const loginUrl = new URL('/dashboard', appBase).toString();
   const inviter = inviterName ? inviterName.trim() : 'Your team admin';
   const companyLabel = companyName?.trim() || 'ClientWave';
@@ -157,14 +459,14 @@ export async function sendInviteEmail({
   const buttonTextColor = resolveEmailButtonTextColor(buttonColor);
 
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [email],
     subject: `Invitaion from ${companyLabel} on ClientWave`,
     html: `
       <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:24px;">
-        <h1 style="margin-bottom:12px; color:#111;">You’re invited to ClientWave</h1>
+        <h1 style="margin-bottom:12px; color:#111;">Youâ€™re invited to ClientWave</h1>
         <p style="margin-bottom:12px; color:#444;">
-          ${inviter} added you to ${companyLabel} on ClientWave. You can go ahead and log in to get started—the workspace is already unlocked.
+          ${inviter} added you to ${companyLabel} on ClientWave. You can go ahead and log in to get startedâ€”the workspace is already unlocked.
         </p>
         <p style="margin-bottom:12px;">
           <strong>Email:</strong> ${email}<br/>
@@ -191,11 +493,11 @@ export async function sendEmailChangeVerificationEmail(
   token: string,
   primaryColor?: string | null
 ) {
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
+  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app';
   const verifyUrl = new URL(`/settings/email/verify/${encodeURIComponent(token)}`, appBase);
 
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [newEmail],
     subject: 'Verify your new email for ClientWave',
     html: `
@@ -207,7 +509,7 @@ export async function sendEmailChangeVerificationEmail(
             primaryColor
           )}; color:white; padding:12px 24px; border-radius:8px; text-decoration:none; display:inline-block;">Verify new email</a>
         </p>
-        <p style="margin-top:16px; color:#777;">This link expires in 1 hour. If you didn’t request this change, ignore this message.</p>
+        <p style="margin-top:16px; color:#777;">This link expires in 1 hour. If you didnâ€™t request this change, ignore this message.</p>
       </div>
     `,
   });
@@ -216,14 +518,14 @@ export async function sendEmailChangeVerificationEmail(
 export async function sendEmailChangedNotification(oldEmail: string, newEmail: string) {
   if (!oldEmail) return;
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [oldEmail],
     subject: 'ClientWave email changed',
     html: `
       <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:24px;">
         <h1 style="color:#1b1b1b;">Your ClientWave email changed</h1>
-        <p style="color:#444; margin-bottom:16px;">We’ve updated your login email to ${newEmail}.</p>
-        <p>If you didn’t authorize this change, please <a href="mailto:${defaultFrom}">contact support</a> immediately.</p>
+        <p style="color:#444; margin-bottom:16px;">Weâ€™ve updated your login email to ${newEmail}.</p>
+        <p>If you didnâ€™t authorize this change, please <a href="mailto:${resolveFromAddress('system')}">contact support</a> immediately.</p>
       </div>
     `,
   });
@@ -237,7 +539,7 @@ export async function sendMagicLoginEmail(
   const loginUrl = `${baseUrl}/api/auth/magic-login?token=${token}`;
 
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [email],
     subject: 'Your magic login link',
     html: `
@@ -262,7 +564,7 @@ export async function sendMagicLoginEmail(
 }
 export async function sendTestEmail(to: string) {
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to,
     subject: 'Test email from app-invoicing',
     html: '<p>This is a test email from app-invoicing.</p>',
@@ -275,7 +577,7 @@ export async function sendInvoiceEmail(
   user: any,
   options: { reminderNotice?: string; reminderSubject?: string } = {}
 ) {
-  // ——— LOGO HANDLING ———
+  // â€”â€”â€” LOGO HANDLING â€”â€”â€”
   const isValidLogoUrl = (value?: string | null): boolean => {
     if (!value) return false;
     const normalized = value.trim();
@@ -292,7 +594,7 @@ export async function sendInvoiceEmail(
   const logoSrc = isValidLogoUrl(normalizedLogo) ? normalizedLogo : null;
   const logoBlock = logoSrc
     ? `<img src="${logoSrc}"
-            alt="${user?.companyName || 'Company logo'}"
+            alt="${escapeHtml(user?.companyName || 'Company logo')}"
             style="max-height:72px; height:72px; width:auto; object-fit:contain; display:block; border:0; outline:none;" />`
     : '';
   const logoError = rawLogoUrl && !logoSrc
@@ -301,8 +603,8 @@ export async function sendInvoiceEmail(
        </div>`
     : '';
 
-  // ——— PAYMENT URL ———
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
+  // â€”â€”â€” PAYMENT URL â€”â€”â€”
+  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app';
   const payUrl = `${appBase}/payment?seller=${user?.id || ''}&invoice=${invoice.id}`;
   let portalUser = invoice.client?.id
     ? await prisma.clientPortalUser.findFirst({ where: { clientId: invoice.client.id } })
@@ -352,12 +654,15 @@ export async function sendInvoiceEmail(
     ];
   }
 
-  // ——— REST OF EMAIL (unchanged) ———
+  // â€”â€”â€” REST OF EMAIL (unchanged) â€”â€”â€”
   const formatCurrency = (n: any) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(n ?? 0));
-  const officialPdfUrl = isUsableOfficialPdfUrl(invoice?.pdfUrl) ? invoice.pdfUrl : null;
   const totalFormatted = formatCurrency(invoice?.total ?? 0);
   const isPaid = invoice?.status === 'PAID';
-  const paidOn = isPaid && invoice?.updatedAt ? new Date(invoice.updatedAt).toLocaleDateString() : null;
+  const officialPdfUrl = isUsableOfficialPdfUrl(invoice?.pdfUrl) ? invoice.pdfUrl : null;
+  const pdfUrl = isPaid
+    ? (invoice.shortCode ? `${appBase}/p/${encodeURIComponent(invoice.shortCode)}/pdf` : null)
+    : officialPdfUrl;
+  const paidOn = isPaid && invoice.paidAt ? new Date(invoice.paidAt).toLocaleDateString() : null;
   const paidBadge = isPaid
     ? `<span style="display:inline-block; margin-left:8px; padding:2px 8px; border-radius:12px; background:#dcfce7; color:#15803d; font-size:12px; font-weight:700;">Paid</span>`
     : '';
@@ -365,8 +670,7 @@ export async function sendInvoiceEmail(
     ? `<span style="display:inline-block; margin-left:8px; padding:2px 8px; border-radius:12px; background:#e0e7ff; color:#4338ca; font-size:12px; font-weight:700;">Reminder</span>`
     : '';
 
-  const mailToAddressTo = user?.company?.mailToAddressTo ?? user?.mailToAddressTo;
-  const mailToAddressEnabled = user?.company?.mailToAddressEnabled ?? user?.mailToAddressEnabled;
+  const { checkEnabled, checkToLines, customInstructions } = resolveInvoicePaymentMethods(user);
   const displayCompanyName = user?.company?.name || user?.companyName || user?.name || 'Your Company';
   const zelleHandleRaw = user?.company?.zelleHandle ?? user?.zelleHandle;
   const venmoHandleRaw = user?.company?.venmoHandle ?? user?.venmoHandle;
@@ -376,22 +680,11 @@ export async function sendInvoiceEmail(
   const venmoQrUrl = venmoLink
     ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(venmoLink)}`
     : '';
-  const mailToTargetText = typeof mailToAddressTo === 'string' ? mailToAddressTo.trim() : '';
-  const mailRecipientName =
-    mailToTargetText || user?.company?.name || user?.companyName || user?.name;
-  const mailToLines = [
-    mailRecipientName,
-    user?.company?.addressLine1,
-    user?.company?.addressLine2,
-    [user?.company?.city, user?.company?.state, user?.company?.postalCode].filter(Boolean).join(', '),
-    user?.company?.country ?? 'USA',
-  ].filter(Boolean);
-  const showMailBlock = Boolean(mailToAddressEnabled) && mailToLines.length > 0;
-  const mailHeading = 'Mail & Issue Check To:';
+  const showMailBlock = checkEnabled && checkToLines.length > 0;
   const mailBlock = showMailBlock
     ? `<div style="margin-top:8px; padding:8px; border:1px solid #eee; border-radius:6px; background:#fff;">
-         <p style="margin:0 0 4px 0; color:#444; font-weight:600;">${mailHeading}</p>
-         ${mailToLines.map((line) => `<p style="margin:0; color:#444;">${line}</p>`).join('')}
+         <p style="margin:0; color:#444;">Make checks payable to <strong>${escapeHtml(checkToLines[0])}</strong>.</p>
+         ${checkToLines.slice(1).map((line) => `<p style="margin:0; color:#444;">${escapeHtml(line)}</p>`).join('')}
        </div>`
     : '';
 
@@ -399,7 +692,7 @@ export async function sendInvoiceEmail(
   const stripePublishableKey = user?.company?.stripePublishableKey ?? null;
   const buttonColor = resolveEmailButtonColor(user?.company?.primaryColor ?? null);
   const buttonTextColor = resolveEmailButtonTextColor(buttonColor);
-  const applyStripeFee = (user?.company?.stripeFeeResponsibility ?? 'business_absorbs') === 'client_pays';
+  const applyStripeFee = resolveInvoiceFeeMode(invoice, user?.company) === 'client_pays';
   const cardFeeConfig = getStripeFeeConfig();
   const achFeeConfig = getStripeFeeConfigForMethod('us_bank_account');
   const processingFeeMessage = applyStripeFee
@@ -442,7 +735,7 @@ export async function sendInvoiceEmail(
     hasStripeCredentials ||
     showMailBlock ||
     Boolean(zelleHandle) ||
-    Boolean(venmoHandle);
+    Boolean(venmoHandle) || Boolean(customInstructions);
 
   const poweredByFooter =
     user?.planTier === 'FREE'
@@ -452,14 +745,17 @@ export async function sendInvoiceEmail(
   const paymentOptionsBlock = hasPaymentOptions
     ? `
       <div style="margin-top:16px; padding:12px; border:1px dashed #ddd; border-radius:8px; background:#fafafa;">
-        <p style="margin:0 0 6px 0; color:#555; font-weight:900; font-size:20px; padding-bottom:10px;">Payment options:</p>
-        ${venmoHandle ? `<div style="margin:0 0 10px 0; color:#444;">
-          <p style="margin:0 0 4px 0; color:#444;">Venmo: ${venmoHandle}</p>
-          ${venmoQrUrl ? `<img src="${venmoQrUrl}" alt="Venmo QR code" width="96" height="96" style="display:block; border:1px solid #e5e7eb; border-radius:6px; background:#fff;" />` : ''}
+        <p style="margin:0 0 8px 0; color:#111; font-weight:500; font-size:20px; padding-bottom:8px;">Payment Methods</p>
+        ${venmoHandle ? `<div style="margin:0 0 8px 0; padding:8px; border:1px solid #eee; border-radius:6px; background:#fff; color:#444;">
+          <p style="margin:0; color:#111; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:0.04em;">VENMO: <span style="font-weight:400; text-transform:none; letter-spacing:normal;">${venmoHandle}</span><br /></p>
+          ${venmoQrUrl ? `<img src="${venmoQrUrl}" alt="Venmo QR code" width="96" height="96" style="display:block; margin-top:6px; border:1px solid #e5e7eb; border-radius:6px; background:#fff;" />` : ''}
         </div>` : ''}
-        ${zelleHandle ? `<p style="margin:0 0 4px 0; color:#444;">Zelle: ${zelleHandle}</p>` : ''}
+        ${zelleHandle ? `<div style="margin:0 0 8px 0; padding:8px; border:1px solid #eee; border-radius:6px; background:#fff; color:#444;">
+          <p style="margin:0; color:#111; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:0.04em;">ZELLE: <span style="font-weight:400; text-transform:none; letter-spacing:normal;">${zelleHandle}</span><br /></p>
+        </div>` : ''}
         ${mailBlock ? `<div style="margin-bottom:12px;">${mailBlock}</div>` : ''}
         ${onlinePaymentSection}
+        ${customInstructions ? `<div style="margin-top:12px; white-space:pre-wrap; overflow-wrap:anywhere;">${escapeHtml(customInstructions)}</div>` : ''}
       </div>`
     : '';
 
@@ -470,7 +766,7 @@ export async function sendInvoiceEmail(
         <tr>
           <td style="vertical-align:top;">
             <h1 style="color:#1a1a1a; margin:0 0 6px 0;">Invoice ${paidBadge}${reminderBadge}</h1>
-            <p style="margin:0; color:#444;">From: ${displayCompanyName}</p>
+            <p style="margin:0; color:#444;">From: ${escapeHtml(displayCompanyName)}</p>
             <p style="margin:10px 0 0 0; color:#444;">${isPaid ? 'Receipt' : 'Invoice'} #${invoice.invoiceNumber}</p>
             ${paidOn ? `<p style="margin:2px 0 0 0; color:#444;">Paid on ${paidOn}</p>` : ''}
           </td>
@@ -492,13 +788,13 @@ export async function sendInvoiceEmail(
         ? `<p style="padding:12px; border:1px dashed #ddd; border-radius:8px; background:#fafafa; color:#15803d; font-weight:700;">Paid${paidOn ? ` on ${paidOn}` : ''}. This is your receipt.</p>`
       : paymentOptionsBlock}
       
-      ${officialPdfUrl ? `<p style="margin:12px 0 0 0; padding:8px; border:1px solid #e2e8f0; border-radius:6px; background:#f8fafc; font-size:14px;">
-        <strong>Official PDF:</strong> <a href="${officialPdfUrl}" style="color:#4f46e5; text-decoration:underline;">Download permanent copy</a>
+      ${pdfUrl ? `<p style="margin:12px 0 0 0; padding:8px; border:1px solid #e2e8f0; border-radius:6px; background:#f8fafc; font-size:14px;">
+        <strong>${isPaid ? 'Receipt PDF' : 'Official PDF'}:</strong> <a href="${pdfUrl}" style="color:#4f46e5; text-decoration:underline;">${isPaid ? 'Download receipt PDF' : 'Download permanent copy'}</a>
       </p>` : ''}
 
       <p>Questions? Just reply to this email.</p>
       <hr style="margin:40px 0; border:none; border-top:1px solid #eee;" />
-      <small>${displayCompanyName} - ${user?.email || defaultFrom}</small>
+      <small>${escapeHtml(displayCompanyName)} - ${user?.email || resolveFromAddress('system')}</small>
       ${poweredByFooter}
     </div>
   `;
@@ -525,8 +821,8 @@ export async function sendInvoiceEmail(
     )
   );
 
-  await sendEmail({
-    from: defaultFrom,
+  await sendEmailForUser(user?.id, {
+    from: resolveFromDisplayName(displayCompanyName, 'billing'),
     replyTo: resolveReplyToEmail(user),
     to: toRecipients,
     bcc: bccRecipients.length ? bccRecipients : undefined,
@@ -546,12 +842,13 @@ function formatDocumentLower(type?: string) {
   return formatDocumentLabel(type).toLowerCase();
 }
 
-export async function sendProposalEmail(proposal: any, client: any, user: any) {
-  if (!client?.email) {
+export async function sendProposalEmail(proposal: any, _client: any, user: any) {
+  const proposalParty = resolveProposalParty(proposal);
+  if (!proposalParty.email) {
     return;
   }
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
-  const proposalUrl = `${appBase}/dashboard/proposals/${proposal.id}`;
+  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app';
+  const proposalUrl = `${appBase}/p/${proposal.id}/view`;
 
   const lineItems = (JSON.parse(proposal.lineItems || '[]') as {
     description: string;
@@ -583,10 +880,10 @@ export async function sendProposalEmail(proposal: any, client: any, user: any) {
   };
 
   const clientInfo = {
-    name: client.contactName || client.companyName || '',
-    companyName: client.companyName || client.contactName || '',
-    email: client.email || undefined,
-    address: [client.addressLine1, client.addressLine2].filter(Boolean).join('\n') || undefined,
+    name: proposalParty.contactName || proposalParty.companyName || '',
+    companyName: proposalParty.companyName || proposalParty.contactName || '',
+    email: proposalParty.email || undefined,
+    address: buildProposalPartyAddress(proposalParty) || undefined,
   };
 
   const label = formatDocumentLabel(proposal.type);
@@ -646,7 +943,7 @@ export async function sendProposalEmail(proposal: any, client: any, user: any) {
   const html = `
     <div style="font-family:system-ui,sans-serif; max-width:640px; margin:0 auto; padding:24px;">
       <h1 style="color:#111; margin-bottom:12px;">${user?.company?.name || 'Your Company'} sent a ${label}</h1>
-      <p style="color:#444; margin-bottom:12px;">Hi ${client.contactName?.split(' ')[0] || 'there'},</p>
+      <p style="color:#444; margin-bottom:12px;">Hi ${proposalParty.greetingName},</p>
       <p style="color:#444; margin-bottom:24px;">
         We created a ${lower} for <strong>${proposal.title}</strong>. You can view the full details and approve it here:
       </p>
@@ -680,7 +977,7 @@ export async function sendProposalEmail(proposal: any, client: any, user: any) {
         <strong>Official PDF:</strong> <a href="${officialPdfUrl}" style="color:#4f46e5; text-decoration:underline;">Download permanent copy</a>
       </p>` : ''}
       <p style="color:#94a3b8; font-size:12px; margin-top:24px;">To finalize this ${lower}, simply sign it in ClientWave.</p>
-      <p style="margin-top:24px; font-size:11px; color:#94a3b8;">You're receiving this because you're listed as the client on this ${lower}.</p>
+      <p style="margin-top:24px; font-size:11px; color:#94a3b8;">You're receiving this because you're listed as the recipient on this ${lower}.</p>
     </div>
   `;
 
@@ -693,10 +990,11 @@ export async function sendProposalEmail(proposal: any, client: any, user: any) {
   ];
 
   const subject = `${label} from ${user?.company?.name || 'Your Company'}`;
-  const toRecipients = Array.from(new Set([client.email].filter(Boolean)));
+  const toRecipients = Array.from(new Set([proposalParty.email].filter(Boolean)));
+  const proposalFromName = user?.company?.name || user?.companyName || user?.name || 'ClientWave';
 
-  await sendEmail({
-    from: defaultFrom,
+  await sendEmailForUser(user?.id, {
+    from: resolveFromDisplayName(proposalFromName, 'billing'),
     replyTo: resolveReplyToEmail(user),
     to: toRecipients,
     subject,
@@ -704,13 +1002,13 @@ export async function sendProposalEmail(proposal: any, client: any, user: any) {
     attachments,
   });
 
-  if (user?.email && user.email !== client.email) {
-    await sendEmail({
-      from: defaultFrom,
+  if (user?.email && user.email !== proposalParty.email) {
+    await sendEmailForUser(user?.id, {
+      from: resolveFromDisplayName(proposalFromName, 'billing'),
       to: [user.email],
-      subject: `Copy: ${label} "${proposal.title}" sent to ${client.companyName || client.contactName || 'client'}`,
+      subject: `Copy: ${label} "${proposal.title}" sent to ${proposalParty.displayName || 'recipient'}`,
       html: `<div style="font-family:system-ui,sans-serif; max-width:640px; margin:0 auto; padding:24px;">
-        <p style="margin-bottom:12px;">${label} "${proposal.title}" was sent to ${client.companyName || client.contactName || 'client'}.</p>
+        <p style="margin-bottom:12px;">${label} "${proposal.title}" was sent to ${proposalParty.displayName || 'recipient'}.</p>
         <p style="margin-bottom:12px;">Link: <a href="${proposalUrl}" style="color:#4f46e5;">View ${lower}</a></p>
       </div>`,
       attachments,
@@ -718,17 +1016,18 @@ export async function sendProposalEmail(proposal: any, client: any, user: any) {
   }
 }
 
-export async function sendProposalSentNotification(proposal: any, client: any, user: any) {
-  if (!client?.email) return;
-  const proposalUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app'}/p/${proposal.id}/view`;
+export async function sendProposalSentNotification(proposal: any, _client: any, user: any) {
+  const proposalParty = resolveProposalParty(proposal);
+  if (!proposalParty.email) return;
+  const proposalUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app'}/p/${proposal.id}/view`;
   const companyName = user?.company?.name || user?.companyName || 'Your Company';
   const label = formatDocumentLabel(proposal.type);
   const lower = formatDocumentLower(proposal.type);
   const officialPdfUrl = isUsableOfficialPdfUrl(proposal?.pdfUrl) ? proposal.pdfUrl : null;
-  await sendEmail({
-    from: defaultFrom,
+  await sendEmailForUser(user?.id, {
+    from: resolveFromDisplayName(companyName, 'billing'),
     replyTo: resolveReplyToEmail(user),
-    to: [client.email],
+    to: [proposalParty.email],
     subject: `${label} sent from ${companyName}`,
     html: `
       <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:24px;">
@@ -753,35 +1052,38 @@ export async function sendProposalViewedNotification(proposal: any, user: any) {
   if (!user?.email) return;
   const label = formatDocumentLabel(proposal.type);
   const lower = formatDocumentLower(proposal.type);
-  await sendEmail({
-    from: defaultFrom,
+  const proposalParty = resolveProposalParty(proposal);
+  await sendEmailForUser(user?.id, {
+    from: resolveFromAddress('system'),
     to: [user.email],
     subject: `${label} viewed: ${proposal.title}`,
     html: `
       <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:24px;">
         <h1 style="color:#111; margin-bottom:12px;">${label} viewed</h1>
-        <p style="margin-bottom:12px; color:#444;">Your ${lower} "${proposal.title}" was opened by ${proposal.client?.companyName || proposal.client?.contactName || 'a client'}.</p>
+        <p style="margin-bottom:12px; color:#444;">Your ${lower} "${proposal.title}" was opened by ${proposalParty.displayName || 'a recipient'}.</p>
         <p style="margin:0; color:#1f2937;">Status: ${proposal.status}</p>
       </div>
     `,
   });
 }
 
-export async function sendProposalSignedNotification(proposal: any, client: any, user: any) {
-  const recipients = Array.from(new Set([client?.email, user?.email].filter(Boolean) as string[]));
+export async function sendProposalSignedNotification(proposal: any, _client: any, user: any) {
+  const proposalParty = resolveProposalParty(proposal);
+  const recipients = Array.from(new Set([proposalParty.email, user?.email].filter(Boolean) as string[]));
   if (!recipients.length) return;
   const label = formatDocumentLabel(proposal.type);
   const lower = formatDocumentLower(proposal.type);
   const officialPdfUrl = isUsableOfficialPdfUrl(proposal?.pdfUrl) ? proposal.pdfUrl : null;
-  await sendEmail({
-    from: defaultFrom,
+  const companyName = user?.company?.name || user?.companyName || user?.name || 'ClientWave';
+  await sendEmailForUser(user?.id, {
+    from: resolveFromDisplayName(companyName, 'billing'),
     replyTo: resolveReplyToEmail(user),
     to: recipients,
     subject: `${label} signed: ${proposal.title}`,
     html: `
       <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:24px;">
         <h1 style="color:#111; margin-bottom:12px;">${label} signed</h1>
-        <p style="margin-bottom:12px; color:#444;">${proposal.client?.companyName || proposal.client?.contactName || 'A client'} signed the ${lower}.</p>
+        <p style="margin-bottom:12px; color:#444;">${proposalParty.displayName || 'A recipient'} signed the ${lower}.</p>
         <p style="margin:0; color:#1f2937;">Total: <strong>${new Intl.NumberFormat('en-US', { style: 'currency', currency: proposal.currency || 'USD' }).format(Number(proposal.total) || 0)}</strong></p>
         ${officialPdfUrl ? `<p style="margin:12px 0 0 0; padding:8px; border:1px solid #e2e8f0; border-radius:6px; background:#f8fafc; font-size:14px;">
           <strong>Official PDF:</strong> <a href="${officialPdfUrl}" style="color:#4f46e5; text-decoration:underline;">Download permanent copy</a>
@@ -791,14 +1093,16 @@ export async function sendProposalSignedNotification(proposal: any, client: any,
   });
 }
 
-export async function sendProposalCompletedNotification(proposal: any, client: any, user: any) {
-  if (!client?.email) return;
+export async function sendProposalCompletedNotification(proposal: any, _client: any, user: any) {
+  const proposalParty = resolveProposalParty(proposal);
+  if (!proposalParty.email) return;
   const label = formatDocumentLabel(proposal.type);
   const lower = formatDocumentLower(proposal.type);
-  await sendEmail({
-    from: defaultFrom,
+  const companyName = user?.company?.name || user?.companyName || user?.name || 'ClientWave';
+  await sendEmailForUser(user?.id, {
+    from: resolveFromDisplayName(companyName, 'billing'),
     replyTo: resolveReplyToEmail(user),
-    to: [client.email],
+    to: [proposalParty.email],
     subject: `${label} completed: ${proposal.title}`,
     html: `
       <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:24px;">
@@ -812,12 +1116,12 @@ export async function sendProposalCompletedNotification(proposal: any, client: a
 
 export async function sendContractSignedEmail(invoice: any, client: any, user: any) {
   if (!user?.email) return;
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
+  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app';
   const formatCurrency = (n: any) =>
     new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(n ?? 0));
   const totalFormatted = formatCurrency(invoice?.total ?? 0);
   const clientName = client?.companyName || client?.contactName || 'client';
-  const subject = `Contract signed – ${totalFormatted} from ${clientName}`;
+  const subject = `Contract signed â€“ ${totalFormatted} from ${clientName}`;
   const adminInvoiceEmail = process.env.INVOICE_ADMIN_EMAIL || 'petere2103@gmail.com';
   const recipients = Array.from(
     new Set(
@@ -841,8 +1145,9 @@ export async function sendContractSignedEmail(invoice: any, client: any, user: a
       <p style="margin-top:24px; font-size:12px; color:#777;">Signed contracts are tracked inside ClientWave.</p>
     </div>
   `;
-  await sendEmail({
-    from: defaultFrom,
+  const companyName = user?.company?.name || user?.companyName || user?.name || 'ClientWave';
+  await sendEmailForUser(user?.id, {
+    from: resolveFromDisplayName(companyName, 'billing'),
     to: recipients,
     subject,
     html,
@@ -850,13 +1155,13 @@ export async function sendContractSignedEmail(invoice: any, client: any, user: a
 }
 
 export async function sendPasswordResetEmail(email: string, token: string) {
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
+  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app';
   const resetUrl = new URL('/reset-password', appBase);
   resetUrl.searchParams.set('token', token);
   resetUrl.searchParams.set('email', email);
 
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [email],
     subject: 'Reset your ClientWave password',
     html: `
@@ -869,16 +1174,16 @@ export async function sendPasswordResetEmail(email: string, token: string) {
             style="background:${resolveEmailButtonColor()};color:white;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block;"
           >Reset password</a>
         </p>
-        <p style="margin-top:20px;color:#777;">If you didn’t request this change, just ignore this email.</p>
+        <p style="margin-top:20px;color:#777;">If you didnâ€™t request this change, just ignore this email.</p>
       </div>
     `,
   });
 }
 
 export async function sendTrialReminderEmail(email: string) {
-  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://www.clientwave.app';
+  const appBase = process.env.NEXT_PUBLIC_APP_URL || 'https://clientwave.app';
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [email],
     subject: 'Your Pro trial now has 7 days remaining',
     html: `
@@ -929,7 +1234,7 @@ export async function sendTrackDriveNotification(to: string, payload: TrackDrive
       : `<span style="color:#15803d;font-weight:700;">Success</span>`;
 
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to,
     subject: 'New TrackDrive lead received',
     html: `
@@ -960,11 +1265,39 @@ export async function sendRegistrationAlert(email: string) {
     </div>
   `;
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [adminAlertEmail],
     subject,
     html,
   });
+}
+
+/** Notify each platform administrator privately after a committed account confirmation. */
+export async function notifySuperadminsOfConfirmation(email: string, confirmedBy?: string) {
+  if (!emailsEnabled) return;
+  try {
+    if (!resendClient) throw new Error("Email provider unavailable");
+    const admins = await prisma.user.findMany({
+      where: { role: "SUPERADMIN" },
+      select: { email: true },
+    });
+    const message = confirmedBy
+      ? `${confirmedBy} manually confirmed the ClientWave account for ${email}.`
+      : `${email} confirmed their ClientWave account.`;
+    const results = await Promise.allSettled(admins.map(async (admin) => {
+      const result = await resendClient.emails.send({
+        from: resolveFromAddress("system"),
+        to: [admin.email],
+        subject: "ClientWave account confirmed",
+        text: `${message} View Sitewide Users: ${new URL("/dashboard/admin/users", resolveAppBaseUrl())}`,
+      });
+      if (result.error) throw new Error("Email provider rejected confirmation notice");
+    }));
+    const failed = results.filter((result) => result.status === "rejected").length;
+    if (failed) console.error("Undelivered Superadmin confirmation emails:", failed);
+  } catch (error) {
+    console.error("Unable to send Superadmin confirmation emails", error);
+  }
 }
 
 export async function sendAdminNotificationEmail({
@@ -975,9 +1308,20 @@ export async function sendAdminNotificationEmail({
   html: string;
 }) {
   await sendEmail({
-    from: defaultFrom,
+    from: resolveFromAddress('system'),
     to: [adminAlertEmail],
     subject,
     html,
   });
+}
+
+
+/** Deliver an explicit email ownership challenge; surface provider failures for retry. */
+export async function sendVerificationEmail(email:string,token:string) {
+ const url=new URL('/verify-email',resolveAppBaseUrl());
+ url.searchParams.set('token',token);
+ if(process.env.NODE_ENV==='test' || !emailsEnabled)return;
+ if(!resendClient)throw new Error('Verification email provider unavailable');
+ const result=await resendClient.emails.send({from:resolveFromAddress('auth'),to:[email],subject:'Confirm your ClientWave email',html:`<h1>Confirm your email</h1><p>Confirm your email to access ClientWave. This link expires in 24 hours.</p><p><a href="${url.toString()}">Confirm email</a></p><p>If you did not request this, ignore this email.</p>`});
+ if(result.error)throw new Error('Verification email delivery failed');
 }

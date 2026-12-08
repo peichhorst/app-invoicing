@@ -1,6 +1,6 @@
 'use client';
 
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app').replace(/\/$/, '');
+const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app').replace(/\/$/, '');
 const WEBHOOK_ENDPOINT = `${APP_URL}/api/stripe/webhook`;
 const WEBHOOK_EVENTS = [
   'checkout.session.completed',

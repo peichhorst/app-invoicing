@@ -42,6 +42,7 @@ type ProfileFormProps = {
   isAdmin: boolean;
   showPaymentAndLead?: boolean;
   showProfileDetails?: boolean;
+  onboardingMode?: boolean;
   positions?: { id: string; name: string }[];
   onSaveSuccess?: () => void;
   skipRedirect?: boolean;
@@ -49,6 +50,7 @@ type ProfileFormProps = {
   allowSetAsAdministrator?: boolean;
   initialRole?: string | null;
   shouldShowManualStripeWebhookWarning?: boolean;
+  wrapActionsInCard?: boolean;
 };
 
 export function ProfileForm({
@@ -58,6 +60,7 @@ export function ProfileForm({
   isAdmin,
   showPaymentAndLead = true,
   showProfileDetails = true,
+  onboardingMode = false,
   positions: initialPositions = [],
   onSaveSuccess,
   skipRedirect = false,
@@ -65,6 +68,7 @@ export function ProfileForm({
   allowSetAsAdministrator = false,
   initialRole = null,
   shouldShowManualStripeWebhookWarning = false,
+  wrapActionsInCard = false,
 }: ProfileFormProps) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
@@ -84,6 +88,7 @@ export function ProfileForm({
   const defaultMailTo = initial.mailToAddressEnabled ?? !initial.mailToAddressTo;
   const [mailToAddressEnabled, setMailToAddressEnabled] = useState(defaultMailTo);
   const fallbackName = initial.name?.trim() ?? '';
+  const [nameValue, setNameValue] = useState(fallbackName);
   const resolveDisplayName = () => {
     const companyName = initial.companyName?.trim();
     if (companyName) return companyName;
@@ -115,6 +120,7 @@ export function ProfileForm({
   const [leadTokenEnabled, setLeadTokenEnabled] = useState(initial.trackdriveLeadEnabled ?? false);
   const stripeSectionRef = useRef<HTMLDivElement | null>(null);
   const paymentDisabled = !canAcceptPayments || !isOwner;
+  const inlineActionsInProfile = wrapActionsInCard && !showPaymentAndLead;
   const showManualWebhookWarning =
     useCustomStripe &&
     Boolean(stripeAccountIdValue && stripePublishableKeyValue && shouldShowManualStripeWebhookWarning);
@@ -132,8 +138,8 @@ export function ProfileForm({
     : 'flex items-center gap-2 text-sm font-semibold text-zinc-500';
   const paymentControlTextClass = paymentDisabled ? 'text-zinc-400' : 'text-zinc-700';
   const inputClass =
-    'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10';
-  const disabledInputClass = `${inputClass} bg-zinc-100 text-zinc-500 placeholder:text-zinc-400 cursor-not-allowed`;
+    'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10';
+  const disabledInputClass = `${inputClass} bg-zinc-100 text-zinc-500 placeholder:text-zinc-300 cursor-not-allowed`;
   const showAdminToggle = allowSetAsAdministrator && initialRole !== 'OWNER';
   const leadSectionDisabled = !canAcceptPayments || !isOwner;
   const leadFieldsetClass = `space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4${
@@ -141,7 +147,7 @@ export function ProfileForm({
   }`;
   const leadControlsClass = leadSectionDisabled ? 'space-y-3 pointer-events-none opacity-60' : 'space-y-3';
   const profileInitials = useMemo(() => {
-    const rawName = companyNameValue.trim() || initial.name?.trim() || '';
+    const rawName = nameValue.trim() || initial.name?.trim() || companyNameValue.trim() || '';
     if (!rawName) return '?';
     const tokens = rawName
       .split(/[\s._-]+/)
@@ -151,7 +157,7 @@ export function ProfileForm({
       return rawName.charAt(0).toUpperCase() || '?';
     }
     return tokens.map((segment) => segment.charAt(0).toUpperCase()).join('');
-  }, [companyNameValue, initial.name]);
+  }, [companyNameValue, initial.name, nameValue]);
   const companyLabel = useMemo(() => companyNameValue.trim() || 'Your Company', [companyNameValue]);
   const computedMailToValue = useMemo(() => {
     if (!mailToAddressEnabled) {
@@ -191,6 +197,10 @@ export function ProfileForm({
   useEffect(() => {
     setCompanyNameValue(resolveDisplayName());
   }, [initial.companyName, fallbackName]);
+
+  useEffect(() => {
+    setNameValue(fallbackName);
+  }, [fallbackName]);
 
   useEffect(() => {
     setPhoneValue(initial.phone ?? '');
@@ -445,9 +455,9 @@ export function ProfileForm({
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const payload = Object.fromEntries(form.entries()) as Record<string, string>;
-    const canonicalName = companyNameValue.trim() || fallbackName;
+    const canonicalName = nameValue.trim() || fallbackName;
     payload.name = canonicalName;
-    payload.companyName = canonicalName;
+    payload.companyName = initial.companyName?.trim() ?? '';
     payload.phone = phoneValue.trim();
     payload.trackdriveLeadToken = leadTokenValue.trim();
     payload.trackdriveLeadEnabled = leadTokenEnabled ? 'true' : 'false';
@@ -627,18 +637,18 @@ export function ProfileForm({
   return (
     <form onSubmit={handleSubmit} className=" p-0 ">
       {showProfileDetails && (
-      <section className="space-y-6 rounded-2xl border border-zinc-200 bg-white/70 p-6 mb-2 shadow-sm">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">Profile Details</p>
-        </div>
+      <section className="mb-2 space-y-6 rounded-2xl border border-brand-primary-600 bg-white p-6 shadow-sm">
+        <h2 className="-mx-6 -mt-6 mb-6 rounded-t-2xl bg-brand-primary-600 px-4 py-2 text-center text-xl font-bold uppercase tracking-[0.3em] text-[var(--color-brand-contrast)]">
+          Profile
+        </h2>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-1">
             <label className="text-sm font-medium text-zinc-700">Your Name</label>
             <input
               name="name"
-              value={companyNameValue}
-              onChange={(event) => setCompanyNameValue(event.target.value)}
+              value={nameValue}
+              onChange={(event) => setNameValue(event.target.value)}
               className={inputClass}
             />
           </div>
@@ -689,58 +699,126 @@ export function ProfileForm({
           </div>
         </div>
 
-        <div className="space-y-1">
-          <button
-            type="button"
-            onClick={() => setShowEmailUpdateSection((prev) => !prev)}
-            className="text-sm font-medium text-zinc-700  transition hover:text-brand-primary-600 focus:outline-none focus:ring-2 focus:ring-brand-primary-600/30"
-            aria-expanded={showEmailUpdateSection}
-          >
-            Email (Click here to change)
-          </button>
-          <input
-            name="email"
-            type="email"
-            defaultValue={initial.email}
-            readOnly
-            disabled
-            className="w-full cursor-not-allowed rounded-lg border border-zinc-300 bg-gray-100 px-3 py-2 text-sm text-gray-700 shadow-sm"
-          />
-        </div>
-        {showEmailUpdateSection && (
-          <div className="space-y-1">
-            <label className="text-sm font-medium text-zinc-700">Update your login email</label>
-            <div className="flex flex-wrap items-center gap-3 sm:items-end">
+        {onboardingMode && (
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-zinc-700">Phone</label>
               <input
-                type="email"
-                value={newEmailValue}
-                onChange={(event) => setNewEmailValue(event.target.value)}
-                placeholder="new@email.com"
-                className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900 focus:border-brand-primary-600 focus:outline-none focus:ring-2 focus:ring-brand-primary-100 sm:max-w-sm"
+                name="phone"
+                value={phoneValue}
+                onChange={(event) => setPhoneValue(event.target.value)}
+                className={inputClass}
               />
-              <button
-                type="button"
-                disabled={isEmailPending || !newEmailValue.trim()}
-                onClick={() => {
-                  if (!newEmailValue.trim()) return;
-                  startEmailTransition(async () => {
-                    const result: ChangeEmailResult = await changeEmailAction(newEmailValue);
-                    setEmailMessage(result.message);
-                    if (result.status === 'sent') {
-                      setNewEmailValue('');
-                    }
-                  });
-                }}
-                className="rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-primary-700 disabled:opacity-60"
-              >
-                {isEmailPending ? 'Sending...' : 'Request verification'}
-              </button>
             </div>
-            {emailMessage && <p className="text-xs text-zinc-500">{emailMessage}</p>}
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-zinc-700">Timezone</label>
+              <select
+                name="timezone"
+                defaultValue={initial.timezone ?? DEFAULT_BUSINESS_TIME_ZONE}
+                className={inputClass}
+              >
+                {TIMEZONE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-zinc-500">This timezone controls your scheduler embeds and availability.</p>
+            </div>
           </div>
         )}
 
-        {isOwner && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {!onboardingMode && (
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-zinc-700">Phone</label>
+              <input
+                name="phone"
+                value={phoneValue}
+                onChange={(event) => setPhoneValue(event.target.value)}
+                className={inputClass}
+              />
+            </div>
+          )}
+          {!onboardingMode && (
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-zinc-700">Password (leave blank to keep)</label>
+              <input name="password" type="password" placeholder="********" className={inputClass} />
+            </div>
+          )}
+        </div>
+        {!onboardingMode && (
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-zinc-700">Timezone</label>
+            <select
+              name="timezone"
+              defaultValue={initial.timezone ?? DEFAULT_BUSINESS_TIME_ZONE}
+              className={inputClass}
+            >
+              {TIMEZONE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-zinc-500">This timezone controls your scheduler embeds and availability.</p>
+          </div>
+        )}
+
+        {!onboardingMode && isOwner && (
+          <div className="grid gap-4 md:grid-cols-2">
+            {simplePositionInput ? (
+              <div className="space-y-1 md:col-span-2">
+                <label className="text-sm font-medium text-zinc-700">Position / Title</label>
+                <input
+                  type="text"
+                  value={customPositionName}
+                  onChange={(event) => setCustomPositionName(event.target.value)}
+                  className={inputClass}
+                />
+                <p className="text-xs text-zinc-500">Default is owner change as needed.</p>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium text-zinc-700">Position</label>
+                  <select
+                    name="positionId"
+                    value={positionSelection}
+                    onChange={(event) => setPositionSelection(event.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="">Select position</option>
+                    {positions.map((pos) => (
+                      <option key={pos.id} value={pos.id}>
+                        {pos.name}
+                      </option>
+                    ))}
+                    <option value="__other">Other (add new)</option>
+                  </select>
+                  {positionsLoading && <p className="text-xs text-zinc-500">Loading positions...</p>}
+                  {positionsError && <p className="text-xs text-rose-600">{positionsError}</p>}
+                  <p className="text-xs text-zinc-500">Choose from your team positions or add a new one.</p>
+                </div>
+                {isOtherSelected && (
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium text-zinc-700">New position name</label>
+                    <input
+                      type="text"
+                      value={customPositionName}
+                      onChange={(event) => setCustomPositionName(event.target.value)}
+                      placeholder="e.g. Owner, CEO, Managing Director"
+                      className={inputClass}
+                    />
+                    <p className="text-xs text-zinc-500">We will add this position and set it for you.</p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {onboardingMode && isOwner && (
           <div className="grid gap-4 md:grid-cols-2">
             {simplePositionInput ? (
               <div className="space-y-1 md:col-span-2">
@@ -859,36 +937,85 @@ export function ProfileForm({
           </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 shadow-sm">
           <div className="space-y-1">
-            <label className="text-sm font-medium text-zinc-700">Phone</label>
+            <p className="text-sm font-medium text-zinc-700">Account access</p>
+            <p className="text-xs text-zinc-500">
+              This is optional during onboarding. Update your login email only if needed.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => setShowEmailUpdateSection((prev) => !prev)}
+              className="text-sm font-medium text-zinc-700 transition hover:text-brand-primary-600 focus:outline-none focus:ring-2 focus:ring-brand-primary-600/30"
+              aria-expanded={showEmailUpdateSection}
+            >
+              Email (Click here to change)
+            </button>
             <input
-              name="phone"
-              value={phoneValue}
-              onChange={(event) => setPhoneValue(event.target.value)}
-              className={inputClass}
+              name="email"
+              type="email"
+              defaultValue={initial.email}
+              readOnly
+              disabled
+              className="w-full cursor-not-allowed rounded-lg border border-zinc-300 bg-gray-100 px-3 py-2 text-sm text-gray-700 shadow-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-sm font-medium text-zinc-700">Password (leave blank to keep)</label>
-            <input name="password" type="password" placeholder="********" className={inputClass} />
+          {showEmailUpdateSection && (
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-zinc-700">Update your login email</label>
+              <div className="flex flex-wrap items-center gap-3 sm:items-end">
+                <input
+                  type="email"
+                  value={newEmailValue}
+                  onChange={(event) => setNewEmailValue(event.target.value)}
+                  placeholder="new@email.com"
+                  className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900 focus:border-brand-primary-600 focus:outline-none focus:ring-2 focus:ring-brand-primary-100 sm:max-w-sm"
+                />
+                <button
+                  type="button"
+                  disabled={isEmailPending || !newEmailValue.trim()}
+                  onClick={() => {
+                    if (!newEmailValue.trim()) return;
+                    startEmailTransition(async () => {
+                      const result: ChangeEmailResult = await changeEmailAction(newEmailValue);
+                      setEmailMessage(result.message);
+                      if (result.status === 'sent') {
+                        setNewEmailValue('');
+                      }
+                    });
+                  }}
+                  className="rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-primary-700 disabled:opacity-60"
+                >
+                  {isEmailPending ? 'Sending...' : 'Request verification'}
+                </button>
+              </div>
+              {emailMessage && <p className="text-xs text-zinc-500">{emailMessage}</p>}
+            </div>
+          )}
+        </div>
+
+        {inlineActionsInProfile && (
+          <div className="mt-2 flex items-center justify-end gap-3 border-t border-zinc-200 pt-4">
+            {!skipRedirect && (
+              <button
+                type="button"
+                onClick={() => router.push('/dashboard')}
+                className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={isPending || uploadingLogo}
+              className="rounded-lg border border-brand-primary-300 bg-brand-primary-600 px-4 py-3 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:border-brand-primary-600 hover:bg-brand-primary-700 disabled:opacity-60"
+            >
+              {isPending || uploadingLogo ? 'Saving...' : 'Save'}
+            </button>
           </div>
-        </div>
-        <div className="space-y-1">
-          <label className="text-sm font-medium text-zinc-700">Timezone</label>
-          <select
-            name="timezone"
-            defaultValue={initial.timezone ?? DEFAULT_BUSINESS_TIME_ZONE}
-            className={inputClass}
-          >
-            {TIMEZONE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-zinc-500">This timezone controls your scheduler embeds and availability.</p>
-        </div>
+        )}
 
       </section>
       )}
@@ -1175,7 +1302,7 @@ export function ProfileForm({
                   <span>
                     Provide the TrackDrive lead token you copy from TrackDrive &amp;rarr; Integrations &amp;rarr; API &amp;amp; Access Tokens and set the webhook (Integrations &amp;rarr; Webhook Subscriptions &amp;rarr; New Lead) to call{' '}
                     <code className="rounded bg-white px-1 py-0.5 text-xs font-mono">
-                      {`${process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app'}/api/trackdrive-webhook`}
+                      {`${process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app'}/api/trackdrive-webhook`}
                     </code>
                     .
                   </span>
@@ -1226,24 +1353,26 @@ export function ProfileForm({
         </p>
       )}
 
-      <div className="flex items-center justify-end gap-3 pt-2">
-        {!skipRedirect && (
+      {!inlineActionsInProfile && (
+        <div className="flex items-center justify-end gap-3 pt-2">
+          {!skipRedirect && (
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard')}
+              className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+          )}
           <button
-            type="button"
-            onClick={() => router.push('/dashboard')}
-            className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:bg-gray-50 cursor-pointer"
+            type="submit"
+            disabled={isPending || uploadingLogo}
+            className="rounded-lg border border-brand-primary-300 bg-brand-primary-600 px-4 py-3 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:border-brand-primary-600 hover:bg-brand-primary-700 disabled:opacity-60"
           >
-            Cancel
+            {isPending || uploadingLogo ? 'Saving...' : 'Save'}
           </button>
-        )}
-        <button
-          type="submit"
-          disabled={isPending || uploadingLogo}
-          className="rounded-lg border border-brand-primary-300 bg-brand-primary-600 px-4 py-3 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:border-brand-primary-600 hover:bg-brand-primary-700 disabled:opacity-60"
-        >
-          {isPending || uploadingLogo ? 'Saving...' : 'Save'}
-        </button>
-      </div>
+        </div>
+      )}
     </form>
   );
 }

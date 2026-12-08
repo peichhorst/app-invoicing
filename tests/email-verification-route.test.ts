@@ -1,0 +1,12 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const state=vi.hoisted(()=>({limit:vi.fn(),request:vi.fn(),confirm:vi.fn(),session:vi.fn()}));
+vi.mock('@/services/email-verification',()=>({allowAuthRequest:state.limit,requestEmailVerification:state.request,confirmEmail:state.confirm}));
+vi.mock('@/lib/auth',()=>({createSession:state.session,sessionCookieOptions:()=>({httpOnly:true})}));
+import {POST} from '@/app/api/auth/email-verification/route';
+const req=(body:object)=>new Request('https://example.invalid/api/auth/email-verification',{method:'POST',body:JSON.stringify(body)});
+beforeEach(()=>{vi.clearAllMocks();state.limit.mockResolvedValue(true);state.confirm.mockResolvedValue('user1');state.session.mockResolvedValue({token:'session'});});
+it('issues a secure session only after valid proof',async()=>{const response=await POST(req({token:'proof'}));expect(response.status).toBe(200);expect(state.session).toHaveBeenCalledWith('user1');expect(response.headers.get('set-cookie')).toContain('HttpOnly');});
+it('rejects invalid proof without creating a session',async()=>{state.confirm.mockResolvedValue(null);expect((await POST(req({token:'expired'}))).status).toBe(400);expect(state.session).not.toHaveBeenCalled();});
+it('returns a generic resend result and normalizes email',async()=>{const response=await POST(req({email:' User@Example.Invalid '}));expect(response.status).toBe(200);expect(state.request).toHaveBeenCalledWith('user@example.invalid');expect(await response.json()).toHaveProperty('message','If this account needs confirmation, a verification email has been sent.');});
+it('rejects excessive requests without mailing or consuming proof',async()=>{state.limit.mockResolvedValue(false);expect((await POST(req({email:'user@example.invalid'}))).status).toBe(429);expect(state.request).not.toHaveBeenCalled();});
+it('surfaces email delivery failures for retry',async()=>{state.request.mockRejectedValueOnce(new Error('provider down'));expect((await POST(req({email:'user@example.invalid'}))).status).toBe(503);});

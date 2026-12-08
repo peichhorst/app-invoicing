@@ -2,7 +2,7 @@ import { redirect, notFound } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import Link from 'next/link';
-import { ArrowLeft, Mail, Phone, Globe } from 'lucide-react';
+import { ArrowLeft, Mail, Phone, Globe, FileText } from 'lucide-react';
 import LeadEnrichButton from '@/components/LeadEnrichButton';
 import { formatSourceLabel } from '@/lib/format-source';
 
@@ -38,6 +38,15 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           <ArrowLeft className="h-4 w-4" />
           Back to Leads
         </Link>
+        {!lead.client && (
+          <Link
+            href={`/dashboard/proposals/new?leadId=${lead.id}`}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-primary-600 px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-primary-700"
+          >
+            <FileText className="h-4 w-4" />
+            Create Proposal
+          </Link>
+        )}
       </div>
 
       <div className="rounded-lg border border-zinc-200 bg-white p-6 shadow-sm">

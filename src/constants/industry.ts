@@ -2,6 +2,14 @@ export const OTHER_INDUSTRY_VALUE = 'Other';
 
 export const INDUSTRY_OPTIONS = [
   {
+    value: 'Photography & Videography',
+    label: 'Photography & Videography (portraits, weddings, events, brand shoots, video production)',
+  },
+  {
+    value: 'Web Development / Design',
+    label: 'Web Development / Design (websites, WordPress, WooCommerce, UX/UI, ecommerce)',
+  },
+  {
     value: 'Cleaning Services',
     label:
       'Cleaning Services (weekly/biweekly home cleaning, move-in/out, deep cleans, office/retail/medical/commercial post-construction)',
@@ -71,10 +79,6 @@ export const INDUSTRY_OPTIONS = [
     label: 'Internet / Information Technology (managed IT, cybersecurity, hosting, networking)',
   },
   {
-    value: 'Web Development / Design',
-    label: 'Web Development / Design (websites, apps, UX/UI, ecommerce)',
-  },
-  {
     value: 'Graphic Design',
     label: 'Graphic Design (logos, branding, marketing collateral)',
   },
@@ -89,6 +93,18 @@ export const INDUSTRY_OPTIONS = [
 ] as const;
 
 export const INDUSTRY_KEYWORDS: Record<string, string[]> = {
+  'Photography & Videography': [
+    'photographer',
+    'videographer',
+    'wedding photographer',
+    'event photographer',
+    'brand photography',
+    'product photography',
+    'real estate photographer',
+    'video production',
+    'content creator videographer',
+    'commercial videography',
+  ],
   'Cleaning Services': [
     'weekly cleaning',
     'maid service',
@@ -230,12 +246,16 @@ export const INDUSTRY_KEYWORDS: Record<string, string[]> = {
     'infrastructure support',
   ],
   'Web Development / Design': [
+    'web development',
     'web design',
+    'remote web development',
     'custom website',
+    'wordpress',
+    'woocommerce',
     'ecommerce development',
     'UX/UI designer',
     'front end developer',
-    'web development',
+    'website redesign',
   ],
   Insurance: [
     'insurance agent',

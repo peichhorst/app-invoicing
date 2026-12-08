@@ -23,7 +23,7 @@ export default async function LeadsClientsSummary({ companyId, totalRevenueDebug
     prisma.lead.count({ where: { companyId, archived: false } }),
     prisma.client.count({ where: { companyId, archived: false } }),
     prisma.user.count({ where: { companyId } }),
-    prisma.proposal.count({ where: { client: { companyId } } }),
+    prisma.proposal.count({ where: { user: { companyId } } }),
     prisma.contract.count({ where: { client: { companyId } } }),
     prisma.invoice.count({ where: { client: { companyId } } }),
     prisma.recurringInvoice.count({ where: { client: { companyId } } }),

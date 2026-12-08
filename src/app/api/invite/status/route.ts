@@ -10,7 +10,7 @@ export async function GET() {
 
   const companyId = user.companyId;
   if (!companyId) {
-    return NextResponse.json({ confirmedCount: 0 });
+    return NextResponse.json({ viewerId: user.id, confirmedCount: 0 });
   }
 
   const confirmedCount = await prisma.user.count({
@@ -24,6 +24,7 @@ export async function GET() {
   });
 
   return NextResponse.json({
+    viewerId: user.id,
     confirmedCount,
     lastConfirmed: lastConfirmed
       ? {

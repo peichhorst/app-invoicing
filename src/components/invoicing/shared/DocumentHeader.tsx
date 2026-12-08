@@ -17,6 +17,7 @@ interface DocumentHeaderProps {
     address?: string;
   };
   documentNumber?: string;
+  documentTitle?: string;
   documentDate?: Date;
   startDate?: Date;
   endDate?: Date;
@@ -28,6 +29,7 @@ export default function DocumentHeader({
   company,
   client,
   documentNumber,
+  documentTitle,
   documentDate,
   startDate,
   endDate,
@@ -68,7 +70,9 @@ export default function DocumentHeader({
               />
             </div>
           )}
-          <h2 className="text-xl font-bold text-brand-primary-600">{company?.name}</h2>
+          <h2 className={`text-xl font-bold ${documentType === 'invoice' ? 'text-black' : 'text-brand-primary-600'}`}>
+            {company?.name}
+          </h2>
           {company?.address && (
             <p className="text-sm text-gray-600 whitespace-pre-line">{company.address}</p>
           )}
@@ -79,6 +83,9 @@ export default function DocumentHeader({
         {/* Document Details */}
         <div className="text-right">
           <h1 className="text-3xl font-bold text-brand-primary-600">{documentLabel}</h1>
+          {documentTitle?.trim() && (
+            <p className="mt-1 max-w-sm text-base font-semibold text-gray-800">{documentTitle.trim()}</p>
+          )}
           {documentNumber && (
             <p className="mt-1 text-sm font-semibold text-gray-700">#{documentNumber}</p>
           )}

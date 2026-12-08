@@ -1,6 +1,14 @@
+import dotenv from 'dotenv';
 import { defineConfig, devices } from '@playwright/test';
 
+dotenv.config({ path: '.env.local' });
+
 const baseURL = process.env.E2E_BASE_URL || 'http://127.0.0.1:3000';
+const allowedVideoModes = new Set(['off', 'on', 'retain-on-failure', 'on-first-retry']);
+const videoMode =
+  process.env.PLAYWRIGHT_VIDEO && allowedVideoModes.has(process.env.PLAYWRIGHT_VIDEO)
+    ? (process.env.PLAYWRIGHT_VIDEO as 'off' | 'on' | 'retain-on-failure' | 'on-first-retry')
+    : 'retain-on-failure';
 
 export default defineConfig({
   testDir: './e2e',
@@ -13,7 +21,7 @@ export default defineConfig({
     baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: videoMode,
   },
   webServer: process.env.E2E_BASE_URL
     ? undefined

@@ -1,52 +1,74 @@
+> Current support scope: No supported external support-ticketing integration or ticketing API is available. Internal application routes do not imply supported public OAuth, machine tokens, SDKs, or ticket creation/status sync. Ask which ticketing system and workflow is required before proposing integration work.
+
 # API Reference
 
-The ClientWave API provides programmatic access to all platform features, enabling custom integrations and automation. This comprehensive reference covers all endpoints, authentication methods, and implementation examples.
+## Current implementation
 
-## API Basics
+The current product and invoice API is the same API used by the signed-in web application. Its base URL is **https://www.clientwave.app/api**. Authentication uses the existing HTTP-only session cookie. `getCurrentUser()` does not accept an `Authorization: Bearer` API key. There is currently no Settings > API Access token-generation screen. The older reference below describes planned/unverified capabilities and must not be used as a working integration contract.
 
-### Base URL
+For code running on the signed-in application's origin, use `fetch('/api/...', { credentials: 'include' })`. External server scripts and automations need a separately implemented API-key or other machine-authentication flow; do not treat browser-session cookies as durable API keys.
+
+Responses are direct JSON objects/arrays or `{ "error": "..." }`; there is no universal success/data/timestamp envelope. No general per-tier rate-limit contract has been verified for these endpoints.
+
+## Verified product endpoints
+
+Product management requires Owner, Admin, or Superadmin access.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /api/admin/products | List catalog products; optional status, type, q, tag filters |
+| POST | /api/admin/products | Create a product |
+| GET | /api/admin/products/{id} | Read a product |
+| PATCH | /api/admin/products/{id} | Edit a product using its stable ID |
+| DELETE | /api/admin/products/{id} | Archive a product |
+| GET | /api/invoice-products | List active USD catalog options for authenticated invoice editors |
+
+Product API `unitAmount` uses integer cents: 2495 means $24.95. The web form displays decimal dollars and converts on save. Subscription product intervals use DAY, WEEK, MONTH, YEAR with a positive intervalCount. One-time products use ONE_TIME with null interval/intervalCount. A slug is generated automatically when omitted.
+
+### Usage example: create a one-time product from signed-in app code
+
+This request creates a catalog record. Run only when intending to create the example product, from code on the signed-in application's origin.
+
+```javascript
+const response = await fetch('/api/admin/products', {
+  method: 'POST',
+  credentials: 'include',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    name: 'Setup service',
+    type: 'ONE_TIME',
+    status: 'ACTIVE',
+    unitAmount: 2495,
+    currency: 'usd',
+    interval: null,
+    intervalCount: null
+  })
+});
+const result = await response.json();
+if (!response.ok) throw new Error(JSON.stringify(result.error));
+console.log(result.id);
 ```
-https://api.clientwave.app/v1
-```
 
-### Authentication
-All API requests require authentication using Bearer tokens:
+For a monthly subscription product, use type SUBSCRIPTION, interval MONTH, and intervalCount 1.
 
-```
-Authorization: Bearer YOUR_API_TOKEN
-```
+## Verified invoice save endpoints
 
-To obtain an API token:
-1. Log into your ClientWave account
-2. Navigate to **Settings > API Access**
-3. Generate a new token with appropriate permissions
-4. Store the token securely
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | /api/invoices | Create an invoice; the current route also sends its invoice email |
+| PUT | /api/invoices/{id} | Edit the existing invoice; sendEmail true requests email sending |
 
-### Rate Limits
-- **Standard Users**: 1,000 requests per hour
-- **Premium Users**: 10,000 requests per hour
-- **Enterprise Users**: Custom rate limits
+Invoice creation requires clientId, issueDate, and items. Each item uses description/name, quantity, unitPrice, optional productId and taxRate. **Invoice unitPrice uses decimal dollars**, unlike product unitAmount. Use the actual visible client/product IDs from the workspace. Product IDs link the saved line but do not automatically fill its price on the API; callers provide the invoice price snapshot.
 
-Rate limits reset hourly and are indicated in response headers:
-```
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 999
-X-RateLimit-Reset: 1634567890
-```
+Set recurring true with recurringInterval (day/week/month/quarter/year), nextOccurrence (ISO timestamp), and applicable recurringDayOfMonth or recurringDayOfWeek to create a recurring series. Recurring creation requires Pro or an active Pro Trial. One-time invoices accept one-time products; recurring invoices accept subscription products matching the shared supported cadence. Existing unchanged legacy product links are preserved during edits. Set applyToRecurring true on edits only when intentionally updating future series settings. A changed series cadence schedules its next invoice from today; unrelated edits keep its existing schedule.
 
-### Response Format
-All responses are returned in JSON format with standard HTTP status codes:
+Use stripeFeeResponsibility business_absorbs or client_pays for an override, or default to snapshot the current workspace setting. An absent fee choice during an edit preserves the saved invoice choice.
 
-```
-Status: 200 OK
-Content-Type: application/json
+The current POST invoice API is not a save-without-sending endpoint: sending false does not provide a draft-only contract. The web UI's Save Without Sending uses a server action. External API access with scoped tokens and an explicit no-email create contract remains future work.
 
-{
-  "success": true,
-  "data": { ... },
-  "timestamp": "2023-10-01T12:00:00Z"
-}
-```
+## Legacy planning reference (not verified against the running app)
+
+The following older material is retained as planning history. Its URL, bearer-token assumptions, schemas, SDKs, pagination, permissions, and rate limits are not a supported integration contract. Prefer the verified sections above.
 
 ## Opportunities API
 

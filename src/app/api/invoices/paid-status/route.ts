@@ -12,16 +12,11 @@ export async function GET() {
   const isOwnerOrAdmin = user.role === 'OWNER' || user.role === 'ADMIN';
   const companyId = user.companyId ?? user.company?.id;
 
-  // Build the where clause
-  const where = {
-    status: 'PAID' as const,
-    ...(isOwnerOrAdmin
-      ? { user: { companyId } } // All paid invoices in the company
-      : { userId: user.id }), // Only user's own paid invoices
-  };
+  const scope = isOwnerOrAdmin && companyId ? { user: { companyId } } : { userId: user.id };
+  const where = { ...scope, status: 'PAID' as const };
 
   try {
-    const [count, lastPaid, lastChanged] = await Promise.all([
+    const [count, lastPaid, refund] = await Promise.all([
       prisma.invoice.count({ where }),
       prisma.invoice.findFirst({
         where,
@@ -38,25 +33,18 @@ export async function GET() {
           },
         },
       }),
-      prisma.invoice.findFirst({
-        where: isOwnerOrAdmin ? { user: { companyId } } : { userId: user.id },
-        orderBy: { updatedAt: 'desc' },
+      prisma.payment.findFirst({
+        where: { invoice: scope, refundedAmount: { gt: 0 }, status: { in: ['refunded', 'partially_refunded'] } },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         select: {
-          id: true,
-          invoiceNumber: true,
-          status: true,
-          updatedAt: true,
-          client: {
-            select: {
-              companyName: true,
-              contactName: true,
-            },
-          },
+          id: true, updatedAt: true, refundedAmount: true,
+          invoice: { select: { id: true, invoiceNumber: true, status: true, client: { select: { companyName: true, contactName: true } } } },
         },
       }),
     ]);
 
     return NextResponse.json({
+      viewerId: user.id,
       paidCount: count,
       lastPaid: lastPaid
         ? {
@@ -69,18 +57,12 @@ export async function GET() {
             timestamp: lastPaid.updatedAt.getTime(),
           }
         : null,
-      lastChanged: lastChanged
-        ? {
-            id: lastChanged.id,
-            invoiceNumber: lastChanged.invoiceNumber,
-            clientName:
-              lastChanged.client?.companyName ||
-              lastChanged.client?.contactName ||
-              null,
-            status: lastChanged.status,
-            timestamp: lastChanged.updatedAt.getTime(),
-          }
-        : null,
+      lastRefund: refund ? {
+        id: refund.id, amount: refund.refundedAmount, timestamp: refund.updatedAt.getTime(),
+        invoiceId: refund.invoice.id, invoiceNumber: refund.invoice.invoiceNumber,
+        status: refund.invoice.status,
+        clientName: refund.invoice.client?.companyName || refund.invoice.client?.contactName,
+      } : null,
     });
   } catch (error) {
     console.error('Error fetching paid invoice status:', error);

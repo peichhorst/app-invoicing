@@ -24,15 +24,15 @@ For safe production release steps (pre-checks, canary rollout, rollback), use th
 1. Session cookie is not being stored in the browser (invalid cookie domain or host mismatch).
 
 **Solutions**:
-1. **Use One Canonical Host**: Make sure users always sign in on the same domain (`https://www.clientwave.app` recommended).
-2. **Check `NEXT_PUBLIC_APP_URL`**: Set it to your canonical URL (for example `https://www.clientwave.app`).
+1. **Use One Canonical Host**: Make sure users always sign in on the same domain (`https://clientwave.app`).
+2. **Check `NEXT_PUBLIC_APP_URL`**: Set it to the canonical URL `https://clientwave.app`.
 3. **Check `COOKIE_DOMAIN` Format**: If set, it must be a plain domain (for example `.clientwave.app`) with no protocol/path/port.
 4. **Inspect Response Headers**: Verify login/register responses include `Set-Cookie: session_token=...`.
 5. **Inspect Browser Cookie Storage**: Confirm `session_token` is present after auth request.
 
 **Usage Example**:
 ```bash
-curl -i -X POST https://www.clientwave.app/api/auth/login \
+curl -i -X POST https://clientwave.app/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"owner@example.com","password":"StrongPass123!"}'
 ```
@@ -278,7 +278,7 @@ curl -sS "http://localhost:3000/api/scheduling/<host-slug>/availability"
 **Usage Example**:
 ```bash
 # Verify webhook endpoint is reachable
-curl -i https://www.clientwave.app/api/stripe/webhook
+curl -i https://clientwave.app/api/stripe/webhook
 ```
 
 ## Integration Issues
@@ -299,7 +299,7 @@ curl -i https://www.clientwave.app/api/stripe/webhook
 
 **Checks**:
 1. **Email normalization**: Login/register now trims + lowercases emails and uses case-insensitive lookup.
-2. **Cookie domain**: Verify `COOKIE_DOMAIN`/`NEXT_PUBLIC_APP_URL` align with your live host (`clientwave.app` vs `www.clientwave.app`).
+2. **Cookie domain**: Verify `COOKIE_DOMAIN`/`NEXT_PUBLIC_APP_URL` align with the canonical live host `clientwave.app`.
 3. **HTTPS required**: Production session cookie is `secure=true`; non-HTTPS hosts will not keep the cookie.
 4. **Session write**: Confirm `Session` rows are being created on login/register.
 

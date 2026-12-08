@@ -16,6 +16,22 @@ We're committed to providing exceptional support to help you succeed with Client
 - **Best For**: Quick questions, real-time troubleshooting, immediate assistance
 - **Response Time**: Typically within minutes during business hours
 
+## AI Assistant Answer Quality
+
+ClientWave support chat uses a two-layer model for better accuracy:
+
+1. **Deterministic playbooks first** for core "how-to" actions (for example: create invoice, create proposal, create contract, add client, availability setup).
+2. **Docs-grounded AI responses second** for broader or less-structured questions.
+
+### Accuracy Rules
+- Use exact UI labels and navigation paths when known.
+- Avoid vague phrases like "or similar" for procedural instructions.
+- If exact documented steps are missing, the assistant should explicitly say so and point to the closest verified docs path.
+
+### Source of Truth
+- Product support answers are expected to align with `docs/` content.
+- When product behavior changes, update docs promptly so chat guidance stays accurate.
+
 ### Phone Support
 **Number**: 1-800-CLIENTWAVE
 - **Hours**: Monday-Friday, 9:00 AM - 5:00 PM EST
@@ -116,12 +132,7 @@ When contacting support, provide as much detail as possible:
 ## Submitting a Support Ticket
 
 ### Through the Application
-1. Click the "Help" or "Support" icon in the top navigation
-2. Select "Submit a Ticket" or "Contact Support"
-3. Choose the category that best describes your issue
-4. Provide a detailed description of your problem
-5. Include any relevant screenshots or files
-6. Submit the ticket
+Use the in-app support chat for product guidance. There is no verified **Submit a Ticket** action or external support-ticketing integration/API. Do not direct customers to a ticket form that does not exist. For technical investigation, use the email steps below.
 
 ### Via Email
 1. Send an email to support@clientwave.app
@@ -293,3 +304,33 @@ Connect with power users who volunteer to help others through:
 - **In-App**: Use the feedback button within ClientWave
 
 We're here to help you succeed with ClientWave. Don't hesitate to reach out whenever you need assistance!
+
+### Deterministic How-To Coverage (Current)
+- Create invoice
+- Create recurring invoice
+- Resend invoice / reminder
+- Refund invoice
+- Connect Stripe
+- Set Stripe fee responsibility
+- Add client
+- Create proposal
+- Create contract
+- Create lead
+- Convert lead to client
+- Create opportunity
+- Configure booking availability
+- Connect Google Calendar sync
+- Share booking link / embed widget
+- Void / unvoid invoice
+- Client portal access
+
+## Support reply replay ? November 30, 2026
+
+The anonymized customer exchange asked about service cost, ticketing integrations, a ticketing API, and technical support. Fixed replies cover these questions even when the AI provider is unavailable. Greeting detection matches complete greetings rather than fragments inside words (for example, `hi` inside `this`). Unrecognized questions ask for the screen, action and role instead of returning random feature suggestions.
+
+Usage examples:
+- **What does this service cost?** Explain Free/Pro and the 30-day trial. If the current price is unavailable, say so. For an account with **Upgrade Plan**, name **Dashboard > Settings > Plan > Upgrade Plan** and the resulting **Upgrade to ClientWave Pro** monthly price screen; distinguish team members/clients and ask whether the question concerns the subscription or an invoice service.
+- **What ticketing system do you integrate with? / Support ticketing / do you have a ticketing API** State that no support-ticketing integration/API is currently available. Ask which system and whether ticket creation or status sync is needed.
+- **Tech support** Give **support@clientwave.app**, request the screen/action/error, and ask which screen is failing. Do not claim an email has been sent or a ticket created.
+
+Replay coverage: `tests/support-chat.test.ts`. A local passing replay does not establish production chat behavior until the change is deployed and the live exchange is repeated.

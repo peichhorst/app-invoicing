@@ -127,11 +127,11 @@ export function InstallPromptButton({ className = '', style, variant = 'default'
   };
 
   const defaultBaseClasses =
-    'h-12 rounded-full border shadow-xl shadow-brand-primary-200/60 transition flex items-center justify-center gap-2 px-4';
+    'h-12 rounded-full border shadow-xl shadow-brand-primary-200/60 transition flex flex-col items-center justify-center gap-0 px-4';
   const defaultInstallClasses = 'border-brand-primary-200 bg-white text-brand-primary-700 hover:bg-brand-primary-50 cursor-pointer';
   const defaultOfflineClasses = 'border-white/60 bg-white/90 text-brand-primary-700 hover:bg-white cursor-pointer';
   const floatingBaseClasses =
-    'h-14 rounded-full shadow-lg transition-all duration-300 flex items-center justify-center gap-2 px-5';
+    'h-14 rounded-full shadow-lg transition-all duration-300 flex flex-col items-center justify-center gap-0 px-5';
   const floatingInstallClasses = 'bg-blue-600 text-white hover:scale-105 hover:bg-blue-700 cursor-pointer';
   const floatingOfflineClasses = 'bg-blue-600 text-white hover:scale-105 hover:bg-blue-700 cursor-pointer';
   const baseClasses = variant === 'floating' ? floatingBaseClasses : defaultBaseClasses;
@@ -140,7 +140,7 @@ export function InstallPromptButton({ className = '', style, variant = 'default'
   const labelClasses =
     variant === 'floating'
       ? 'font-semibold uppercase tracking-wider text-[10px]'
-      : 'hidden font-semibold uppercase tracking-wider text-[10px] sm:inline';
+      : 'hidden font-semibold uppercase tracking-wider text-[10px] sm:block';
 
   return (
     <>
@@ -151,7 +151,7 @@ export function InstallPromptButton({ className = '', style, variant = 'default'
         className={`${baseClasses} ${canInstall ? installClasses : offlineClasses} ${className}`}
         style={style}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           {canInstall ? (
             <>
               <path d="M12 3v12" />

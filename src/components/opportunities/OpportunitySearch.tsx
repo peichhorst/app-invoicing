@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedBody } from '@/components/lists/PagedBody';
+import { RecordTable } from '@/components/lists/RecordTable';
 import React, { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Opportunity, OpportunityStage, OpportunitySource, OpportunityPriority } from '@/types/opportunity';
@@ -308,8 +310,8 @@ const OpportunitySearch: React.FC<OpportunitySearchProps> = ({ onSearchResults }
             Showing {opportunities.length} of {totalCount} opportunities
           </div>
           
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
+          <div className="min-w-0">
+            <RecordTable columns={['Title','Client','Value','Stage','Probability','Close Date']} optional={['Probability']} className="w-full divide-y divide-zinc-200">
               <thead className="bg-gray-50">
                 <tr>
                   <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -332,7 +334,7 @@ const OpportunitySearch: React.FC<OpportunitySearchProps> = ({ onSearchResults }
                   </th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
+              <PagedBody className="bg-white divide-y divide-gray-200">
                 {opportunities.map((opportunity) => (
                   <tr key={opportunity.id} className="hover:bg-gray-50">
                     <td className="px-6 py-4 whitespace-nowrap">
@@ -366,8 +368,8 @@ const OpportunitySearch: React.FC<OpportunitySearchProps> = ({ onSearchResults }
                     </td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
+              </PagedBody>
+            </RecordTable>
           </div>
 
           {/* Pagination */}

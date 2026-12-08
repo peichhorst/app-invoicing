@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import { Resend } from 'resend';
+import { resolveFromDisplayName } from '@/lib/email';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -40,11 +41,12 @@ export async function notifyFailedRecurringPayment(
 
     const { user, client } = recurringInvoice;
     const companyName = user.company?.name || user.name || 'Your Company';
+    const fromAddress = resolveFromDisplayName(companyName, 'billing');
 
     // Notify business owner
     if (user.email) {
       await resend.emails.send({
-        from: 'InvoiceBizz <noreply@invoicebizz.com>',
+        from: fromAddress,
         to: user.email,
         subject: `Failed Payment: Recurring Invoice to ${client.companyName}`,
         html: `
@@ -69,7 +71,7 @@ export async function notifyFailedRecurringPayment(
     // Notify client
     if (client.email) {
       await resend.emails.send({
-        from: 'InvoiceBizz <noreply@invoicebizz.com>',
+        from: fromAddress,
         to: client.email,
         subject: `Payment Failed - Action Required`,
         html: `

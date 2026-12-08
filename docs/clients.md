@@ -2,6 +2,13 @@
 
 The Clients module serves as your centralized customer relationship hub, storing all essential information about your customers and enabling personalized, efficient service delivery. Manage all client interactions and data from a single, comprehensive profile.
 
+## Client Meaning In ClientWave
+
+- `Client` means won business / active customer.
+- Prospects should remain `Leads` until the deal is accepted.
+- If a lead signs a proposal and you complete that proposal or convert it into a contract, ClientWave automatically creates or reuses the client record and links downstream invoicing to that client.
+- Converted leads are preserved instead of deleted so reporting can still show where the customer came from.
+
 ## Client Profiles
 
 ### Essential Information
@@ -181,3 +188,27 @@ Every client profile includes:
 ## Support
 
 For questions about client management, consult our [FAQ](./faq.md) or contact support at [support@clientwave.app](mailto:support@clientwave.app).
+
+## Permanently Deleting a Client
+
+The trash button remains available when a client has invoices, including clients converted from booking-form leads. Select it, review the confirmation, and choose **Permanently delete**.
+
+The app deletes the client and their invoices, invoice lines, payment records, recurring schedules, portal account, and other client-owned records such as proposals and contracts. The operation is atomic: a failure rolls back the changes. The original converted lead is preserved and its link to the deleted client is cleared. The client's source does not change deletion behavior.
+
+Deletion cannot be undone and removes the client's billing history from app reports. It does not refund external payment transactions. A network or server failure displays an error instead of silently doing nothing.
+
+### Usage example
+
+For a client created by converting a booking-form lead, open **Clients**, select the trash button next to that client, and confirm permanent deletion. You do not need to delete or void their invoices first. Their recurring schedules are removed along with their invoices; the original lead remains as a separate record.
+
+## Bulk Client Selection and Deletion
+
+The Clients list supports row checkboxes, **Select all shown**, a selected count, **Clear selection**, and **Delete selected**, following the Sitewide Users selection pattern. Selection is shared between desktop rows and mobile cards. Select all applies only to the current rendered list; changing between My Clients and All Clients or refreshing to a changed list clears selection.
+
+Select the clients to remove, choose **Delete selected**, review the names/count and billing warning, then confirm **Permanently delete selected**. Each selected client and their invoices, payment records, recurring schedules, and other client-owned records are deleted. Original converted leads are retained and unlinked. External payments are not refunded.
+
+Owners/admins may select clients in their company. Team members may delete only assigned clients in that same company. The server verifies every selected ID before changing records, and the entire batch rolls back on failure. An unavailable or reassigned record causes an error asking you to refresh; there is no partial batch deletion. Failed requests keep the selection so it can be reviewed or retried. Pending requests disable selection and repeated deletion.
+
+### Usage example: delete imported test clients
+
+Open **Clients**, choose My Clients or All Clients as needed, check the unwanted test clients (or **Select all shown**), and click **Delete selected**. Review the confirmation carefully because it also removes their billing records, then confirm. Unselected clients stay in the list. Bulk requests support up to 10,000 selected records.

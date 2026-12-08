@@ -22,15 +22,14 @@ export default async function ReadinessPage() {
     );
   }
 
-  const summary = await getReadinessSummary();
+  const summary = getReadinessSummary();
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="flex flex-col gap-2">
-        <p className="text-xs font-bold uppercase tracking-[0.3em] text-brand-primary-600">PRODUCT OPS</p>
-        <h1 className="text-3xl font-semibold text-gray-900">Readiness Dashboard</h1>
-        <p className="text-sm text-zinc-500">
-          Auto-generated from <code>docs/TODO.md</code> and <code>docs/QA-CHECKLIST.md</code>.
+        <h1 className="text-3xl font-semibold text-gray-900">Release readiness</h1>
+        <p className="max-w-3xl text-sm leading-6 text-zinc-600">
+          Review the last recorded results for customer workflows and the checks still needed before release.
         </p>
       </div>
 

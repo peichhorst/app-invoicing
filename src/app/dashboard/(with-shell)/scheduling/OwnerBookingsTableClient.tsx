@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ListPagination, useListPage } from '@/components/lists/ListPagination';
+import { RecordTable } from '@/components/lists/RecordTable';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { fromZonedTime } from 'date-fns-tz';
 import { ConfirmationModal } from '@/components/ui/ConfirmationModal';
 import { Trash2 } from 'lucide-react';
@@ -17,11 +19,17 @@ export type AdminBooking = {
   createdAt: string | Date;
 };
 
+type AppointmentPeriod = 'upcoming' | 'past';
+
+const periods = ['upcoming', 'past'] as const;
+
 type OwnerBookingsTableClientProps = {
+  initialNow: number;
   bookings: AdminBooking[];
   timezone: string;
   userSlug: string;
   canCancel?: boolean;
+  manageAvailabilityHref?: string;
 };
 
 type AvailabilityEntry = {
@@ -104,9 +112,11 @@ const getHostTimeParts = (date: Date, timeZone: string) => {
 
 export function OwnerBookingsTableClient({
   bookings: initialBookings,
+  initialNow,
   timezone,
   userSlug,
   canCancel = false,
+  manageAvailabilityHref,
 }: OwnerBookingsTableClientProps) {
   const sortBookingsByStartAsc = useCallback((entries: AdminBooking[]) => {
     return [...entries].sort(
@@ -130,6 +140,7 @@ export function OwnerBookingsTableClient({
   const [error, setError] = useState<string | null>(null);
 
   const refreshBookings = useCallback(async () => {
+    setError(null);
     try {
       const response = await fetch(
         `/api/scheduling/${encodeURIComponent(userSlug)}/admin-bookings`,
@@ -139,13 +150,33 @@ export function OwnerBookingsTableClient({
         }
       );
       if (!response.ok) {
-        throw new Error('Failed to refresh bookings');
+        const raw = await response.text().catch(() => '');
+        let apiError: string | null = null;
+        if (raw) {
+          try {
+            const payload = JSON.parse(raw);
+            if (typeof payload?.error === 'string') {
+              apiError = payload.error;
+            } else if (typeof payload?.message === 'string') {
+              apiError = payload.message;
+            }
+          } catch {
+            apiError = raw.trim();
+          }
+        }
+        throw new Error(apiError ? `${apiError} (HTTP ${response.status})` : `Booking refresh failed (HTTP ${response.status})`);
       }
       const payload = await response.json().catch(() => null);
       const latest = (payload?.bookings ?? []) as AdminBooking[];
       setBookings(sortBookingsByStartAsc(latest));
     } catch (err) {
-      setError((prev) => prev ?? (err instanceof Error ? err.message : 'Failed to refresh bookings'));
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'string'
+          ? err
+          : 'Booking refresh failed';
+      setError(message);
     }
   }, [sortBookingsByStartAsc, userSlug]);
 
@@ -398,25 +429,87 @@ export function OwnerBookingsTableClient({
     [rescheduleDate, rescheduleSlotsByDate],
   );
 
+  const [period, setPeriod] = useState<AppointmentPeriod>('upcoming');
+  const [now, setNow] = useState(initialNow);
+  const tabsId = useId();
+
+  // Keep ongoing appointments accessible until they finish.
+  const byPeriod = useMemo(() => {
+    const groups: Record<AppointmentPeriod, AdminBooking[]> = { upcoming: [], past: [] };
+    for (const booking of bookings) {
+      const endsAt = new Date(booking.endTime ?? booking.startTime).getTime();
+      groups[endsAt <= now ? 'past' : 'upcoming'].push(booking);
+    }
+    groups.past.reverse();
+    return groups;
+  }, [bookings, now]);
+
+  useEffect(() => {
+    const updateClock = () => setNow(Date.now());
+    updateClock();
+    const timer = window.setInterval(updateClock, 30_000);
+    window.addEventListener('focus', updateClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', updateClock);
+    };
+  }, []);
+
+  const pagination = useListPage(byPeriod[period]);
+  function selectPeriod(value: AppointmentPeriod) {
+    if (value === period) return;
+    pagination.firstPage();
+    setNow(Date.now());
+    setPeriod(value);
+  }
   return (
     <div className="rounded-2xl border border-brand-primary-600 bg-white shadow-sm">
-      <h2 className="text-xl font-bold uppercase tracking-[0.3em] bg-brand-primary-600 text-[var(--color-brand-contrast)] rounded-t-2xl px-4 py-2 text-center">
-        Appointment Schedule
-      </h2>
-      <div className="p-6">
+      <div className="flex items-center justify-between gap-3 rounded-t-2xl bg-brand-primary-600 px-4 py-2">
+        <h2 className="text-xl font-bold uppercase tracking-[0.3em] text-[var(--color-brand-contrast)]">
+          Appointment Schedule
+        </h2>
+        {manageAvailabilityHref ? (
+          <a
+            href={manageAvailabilityHref}
+            className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-primary-700 shadow-sm transition hover:border-brand-primary-100 hover:bg-brand-primary-50"
+          >
+            Manage Availability Settings
+          </a>
+        ) : null}
+      </div>
+      <div className="flex gap-1 border-b px-4 pt-3" role="tablist" aria-label="Appointment schedule">
+        {periods.map(value => (
+          <button key={value} id={`${tabsId}-${value}`} type="button" role="tab"
+            aria-selected={period === value} aria-controls={`${tabsId}-panel`}
+            tabIndex={period === value ? 0 : -1}
+            onClick={() => selectPeriod(value)}
+            onKeyDown={event => {
+              if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === 'Home' ? 'upcoming' : event.key === 'End' ? 'past' : periods.find(item => item !== value)!;
+              selectPeriod(next);
+              document.getElementById(`${tabsId}-${next}`)?.focus();
+            }}
+            className={`border-b-2 px-4 py-2 text-sm font-semibold ${period === value ? 'border-brand-primary-600 text-brand-primary-700' : 'border-transparent text-zinc-600'}`}>
+            {value === 'upcoming' ? 'Upcoming' : 'Past'}
+          </button>
+        ))}
+      </div>
+      <div id={`${tabsId}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${period}`} className="p-6">
+      <ListPagination range={pagination.range} onChange={pagination.changePage} />
 
       {error && (
         <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">{error}</div>
       )}
 
-      {bookings.length === 0 ? (
+      {byPeriod[period].length === 0 ? (
         <div className="mt-4 rounded-lg border border-dashed border-zinc-200 bg-zinc-50 px-4 py-8 text-center">
-          <p className="text-sm text-zinc-500">No bookings yet.</p>
+          <p className="text-sm text-zinc-500">No {period} appointments.</p>
         </div>
       ) : (
         <>
           <div className="mt-4 space-y-3 md:hidden">
-            {bookings.map((booking) => {
+            {pagination.visible.map((booking) => {
               const start = new Date(booking.startTime);
               const end = booking.endTime ? new Date(booking.endTime) : null;
               const cancelled = isCancelled(booking.status);
@@ -493,8 +586,8 @@ export function OwnerBookingsTableClient({
             })}
           </div>
 
-          <div className="mt-4 hidden overflow-x-auto md:block">
-            <table className="min-w-full text-left text-xs text-zinc-600">
+          <div className="mt-4 hidden min-w-0 md:block">
+            <RecordTable columns={['Client','Email','Phone','Slot','Notes','Status','Action']} optional={['Notes']} className="w-full divide-y divide-zinc-200">
               <thead>
                 <tr>
                   <th className="px-3 py-2 font-semibold uppercase tracking-[0.3em] text-zinc-500">Client</th>
@@ -507,7 +600,7 @@ export function OwnerBookingsTableClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
-                {bookings.map((booking) => {
+                {pagination.visible.map((booking) => {
                   const start = new Date(booking.startTime);
                   const end = booking.endTime ? new Date(booking.endTime) : null;
                   const cancelled = isCancelled(booking.status);
@@ -581,7 +674,7 @@ export function OwnerBookingsTableClient({
                   );
                 })}
               </tbody>
-            </table>
+            </RecordTable>
           </div>
         </>
       )}

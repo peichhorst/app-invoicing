@@ -1,8 +1,13 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
 import Link from 'next/link';
 import { Download, Plus, Repeat } from 'lucide-react';
 import prisma from '@lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { MarkInvoicePaidButton } from '@/app/dashboard/(with-shell)/invoices/MarkInvoicePaidButton';
+import { getInvoiceDisplayTotals } from '@/lib/invoice-display';
+import { getInvoiceStatusLabel } from '@/lib/invoice-status';
 
 const badgeStyles = {
   ACTIVE: 'bg-emerald-50 text-emerald-700',
@@ -23,7 +28,7 @@ const formatCurrency = (value: string | number, currency = 'USD') => {
   return formatter.format(Number(value));
 };
 
-export default async function RecurringNewPage() {
+export default async function RecurringNewPage({ searchParams }: { searchParams?: Promise<ListQuery> }) {
   const user = await getCurrentUser();
   if (!user) {
     return <div className="p-6 text-sm text-red-600">Unauthorized</div>;
@@ -46,6 +51,8 @@ export default async function RecurringNewPage() {
         : [{ createdAt: 'desc' }],
   });
 
+  const range = queryWindow(invoices.length, await searchParams);
+  const visibleRows = invoices.slice(range.start, range.end);
   return (
     <div className="min-h-screen bg-gray-50 px-4 py-10 sm:px-6 sm:px-8">
       <div className="mx-auto max-w-6xl">
@@ -73,9 +80,9 @@ export default async function RecurringNewPage() {
           </div>
         ) : (
           <>
-            <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm min-w-0 overflow-x-auto">
+            <div className="rounded-2xl border border-zinc-200 bg-white shadow-sm min-w-0">
               <div className="max-w-full">
-                <table className="w-full min-w-[720px] table-auto divide-y divide-zinc-200 border border-zinc-200">
+                <RecordTable columns={['Invoice','Client','Amount','Status',...(isOwnerOrAdmin ? ['User'] : []),'Type','Due Date']} optional={['User', 'Type']} className="w-full divide-y divide-zinc-200">
                   <thead className="bg-zinc-50">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">Invoice</th>
@@ -90,15 +97,8 @@ export default async function RecurringNewPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
-                    {invoices.map((invoice, index) => {
-                      const subtotal = invoice.items.reduce((sum: number, item: any) => {
-                        const quantity = Number(item.quantity) || 0;
-                        const unitPrice = Number(item.unitPrice) || 0;
-                        return sum + unitPrice * quantity;
-                      }, 0);
-                      const taxRate = Number(invoice.taxRate) || 0;
-                      const tax = subtotal * (taxRate / 100);
-                      const total = subtotal + tax;
+                    {visibleRows.map((invoice, index) => {
+                      const total = getInvoiceDisplayTotals(invoice).total;
                       const totalLabel = total.toLocaleString('en-US', {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2,
@@ -152,15 +152,9 @@ export default async function RecurringNewPage() {
                                 : 'bg-gray-100 text-gray-800'
                             }`}
                           >
-                            {invoice.status === 'PAID'
-                              ? 'Paid'
-                              : invoice.status === 'SIGNED' || invoice.status === 'COMPLETED'
+                            {invoice.status === 'SIGNED' || invoice.status === 'COMPLETED'
                               ? 'Contract'
-                              : invoice.status === 'OPEN' || invoice.status === 'UNPAID'
-                              ? `Unpaid${invoice.sentCount ? ` (${invoice.sentCount})` : ''}`
-                              : invoice.status === 'VIEWED'
-                              ? 'Viewed'
-                              : 'Not Sent'}
+                              : getInvoiceStatusLabel(invoice.status as any, invoice.sentCount)}
                           </span>
                           {invoice.status === 'PAID' && paidOnLabel && (
                             <p className="text-xs text-green-700 mt-1">{paidOnLabel}</p>
@@ -204,7 +198,7 @@ export default async function RecurringNewPage() {
                     );
                   })}
                   </tbody>
-                </table>
+                </RecordTable>
               </div>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3">
@@ -228,6 +222,7 @@ export default async function RecurringNewPage() {
           </>
         )}
       </div>
+      <QueryPagination range={range} />
     </div>
   );
 }

@@ -9,7 +9,7 @@ import type Stripe from 'stripe';
 import type { Prisma } from '@prisma/client';
 
 const STRIPE_CONNECT_SECRET_KEY = process.env.STRIPE_CONNECT_SECRET_KEY ?? process.env.STRIPE_SECRET_KEY;
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app').replace(/\/$/, '');
+const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app').replace(/\/$/, '');
 const STATE_COOKIE = 'stripe_oauth_state';
 const RETURN_URL_COOKIE = 'stripe_return_url';
 const TOKEN_URL = 'https://connect.stripe.com/oauth/token';
@@ -144,6 +144,14 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    const user = await getCurrentUser();
+    if (!user?.isConfirmed) {
+      return renderPage('Unauthenticated session. Please sign in and try again.', false, undefined, appUrl, returnUrl);
+    }
+    if (!user.companyId) {
+      return renderPage('No company found for your account. Set up business settings first.', false, undefined, appUrl, returnUrl);
+    }
+
     const tokenResponse = await fetch(TOKEN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -160,14 +168,6 @@ export async function GET(request: NextRequest) {
       const message =
         tokenData.error_description ?? tokenData.error ?? 'Unable to exchange code for Stripe account.';
       return renderPage(message, false, undefined, appUrl, returnUrl);
-    }
-
-    const user = await getCurrentUser();
-    if (!user) {
-      return renderPage('Unauthenticated session. Please sign in and try again.', false, undefined, appUrl, returnUrl);
-    }
-    if (!user.companyId) {
-      return renderPage('No company found for your account. Set up business settings first.', false, undefined, appUrl, returnUrl);
     }
 
     const stripeAccountId = tokenData.stripe_user_id;

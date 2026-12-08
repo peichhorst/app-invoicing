@@ -9,7 +9,7 @@ export async function GET() {
   try {
     const user = await getCurrentUser();
     if (!user || !user.companyId) {
-      return NextResponse.json({ messageCount: 0 }, { status: 200 });
+      return NextResponse.json({ viewerId: user?.id, messageCount: 0 }, { status: 200 });
     }
 
     // Get the most recent message with an explicit field list.
@@ -56,6 +56,7 @@ export async function GET() {
     });
 
     return NextResponse.json({
+      viewerId: user.id,
       messageCount: unreadCount,
       lastMessage: lastMessage
         ? {

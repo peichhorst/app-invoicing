@@ -1,3 +1,4 @@
+import { getCurrentUser } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { disconnectGoogleCalendar, stopGoogleCalendarWatch } from '@/lib/google-calendar';
 
@@ -8,7 +9,8 @@ import { disconnectGoogleCalendar, stopGoogleCalendarWatch } from '@/lib/google-
 export async function DELETE(request: NextRequest) {
   try {
     // Get user ID from session
-    const userId = request.headers.get('x-user-id') || request.cookies.get('userId')?.value;
+    const user = await getCurrentUser();
+    const userId = user?.id;
     
     if (!userId) {
       return NextResponse.json(

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { stripe } from '@/lib/stripe';
+import { isManualProSubscriptionId } from '@/lib/plan';
 
 export async function POST() {
   try {
@@ -10,6 +11,9 @@ export async function POST() {
     const subscriptionId = user.stripeSubscriptionId;
     if (!subscriptionId) {
       return NextResponse.json({ error: 'No active subscription found' }, { status: 400 });
+    }
+    if (isManualProSubscriptionId(subscriptionId)) {
+      return NextResponse.json({ error: 'This Pro plan is managed by an administrator.' }, { status: 400 });
     }
 
     const subscription = await stripe.subscriptions.update(subscriptionId, {

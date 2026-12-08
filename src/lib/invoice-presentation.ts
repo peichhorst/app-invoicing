@@ -17,6 +17,7 @@ export type InvoicePaymentMethods = {
   venmoQrUrl: string;
   contactEmail: string;
   contactPhone: string;
+  customInstructions: string;
 };
 
 export function formatPhoneForDisplay(value?: string | null): string {
@@ -55,14 +56,24 @@ export function resolveInvoiceCompanyPreview(user: any): InvoicePreviewCompany |
 
 export function resolveInvoicePaymentMethods(
   user: any,
-  options: { invoiceId?: string; qrSize?: number; appBase?: string } = {}
+  options: {
+    invoiceId?: string;
+    qrSize?: number;
+    includeQr?: boolean;
+    omitCountryFallback?: boolean;
+    appBase?: string;
+    applyStripeFeeOverride?: boolean | null;
+  } = {}
 ): InvoicePaymentMethods {
   const company = user?.company ?? {};
   const stripeAccountId = company.stripeAccountId ?? '';
   const stripePublishableKey = company.stripePublishableKey ?? '';
   const payOnlineEnabled = Boolean(stripeAccountId && stripePublishableKey);
-  const appBase = options.appBase ?? process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app';
-  const applyStripeFee = (company.stripeFeeResponsibility ?? 'business_absorbs') === 'client_pays';
+  const appBase = options.appBase ?? process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app';
+  const applyStripeFee =
+    typeof options.applyStripeFeeOverride === 'boolean'
+      ? options.applyStripeFeeOverride
+      : (company.stripeFeeResponsibility ?? 'business_absorbs') === 'client_pays';
   const payParams = new URLSearchParams();
   if (user?.id) payParams.set('seller', String(user.id));
   if (options.invoiceId) payParams.set('invoice', options.invoiceId);
@@ -71,21 +82,24 @@ export function resolveInvoicePaymentMethods(
   const payLink = payQuery ? `${appBase}/payment?${payQuery}` : `${appBase}/payment`;
 
   const mailToAddressEnabled = Boolean(company.mailToAddressEnabled ?? user?.mailToAddressEnabled ?? false);
-  const mailToTargetText = (company.mailToAddressTo ?? user?.mailToAddressTo ?? '').trim();
+  const configuredPayee = company.mailToAddressEnabled != null
+    ? company.mailToAddressTo
+    : company.mailToAddressTo ?? user?.mailToAddressTo;
+  const mailToTargetText = configuredPayee?.trim();
   const mailRecipientName = mailToTargetText || company.name || user?.companyName || user?.name || 'Your Company';
   const checkToLines = [
     mailRecipientName,
     company.addressLine1,
     company.addressLine2,
     [company.city, company.state, company.postalCode].filter(Boolean).join(', '),
-    company.country || 'USA',
+    company.country || (options.omitCountryFallback ? '' : 'USA'),
   ].filter(Boolean) as string[];
 
   const zelleHandle = (company.zelleHandle ?? user?.zelleHandle ?? '').trim();
   const venmoHandle = (company.venmoHandle ?? user?.venmoHandle ?? '').trim();
   const venmoLink = venmoHandle ? `https://venmo.com/${venmoHandle.replace(/^@/, '')}` : '';
   const qrSize = options.qrSize ?? 150;
-  const venmoQrUrl = venmoLink
+  const venmoQrUrl = venmoLink && options.includeQr !== false
     ? `https://api.qrserver.com/v1/create-qr-code/?size=${qrSize}x${qrSize}&data=${encodeURIComponent(venmoLink)}`
     : '';
 
@@ -103,6 +117,7 @@ export function resolveInvoicePaymentMethods(
     venmoQrUrl,
     contactEmail,
     contactPhone,
+    customInstructions: typeof company.customPaymentInstructions === 'string' ? company.customPaymentInstructions.trim() : '',
   };
 }
 

@@ -1,7 +1,8 @@
 import prisma from '@lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { describePlan, isManualProSubscriptionId } from '@/lib/plan';
+import { getDirectSubscriptionRates } from '@/services/sitewide-subscription-rate';
 import { redirect } from 'next/navigation';
-import InviteUserForm from './InviteUserForm';
 import { AdminUsersTable } from './AdminUsersTable';
 
 export const dynamic = 'force-dynamic';
@@ -17,23 +18,47 @@ export default async function AdminUsersPage() {
       id: true,
       name: true,
       email: true,
+      phone: true,
       companyId: true,
       role: true,
+      planTier: true,
+      proTrialEndsAt: true,
+      createdAt: true,
+      stripeSubscriptionId: true,
+      subscriptionCancelAt: true,
       isConfirmed: true,
       company: {
         select: {
           name: true,
-          owner: { select: { planTier: true } },
+          owner: { select: { id: true, role: true, planTier: true, proTrialEndsAt: true, createdAt: true, stripeSubscriptionId: true, subscriptionCancelAt: true } },
         },
       },
     },
     orderBy: [{ company: { name: 'asc' } }, { name: 'asc' }, { email: 'asc' }],
   });
 
-  const withPlan = users.map((user: any) => ({
-    ...user,
-    planTier: user.company?.owner?.planTier ?? null,
-  }));
+  const withPlan = users.map((user) => {
+    const planOwner = user.company?.owner ?? user;
+    const plan=describePlan(planOwner);
+    return {
+      ...user,
+      planTier: plan.effectiveTier === 'PRO' ? plan.planTier : 'FREE',
+      planTrialEndsAt: plan.trialEndsAt?.toISOString() ?? null,
+      planOwnerId: planOwner.id,
+      planSubscriptionCancelAt: planOwner.subscriptionCancelAt?.toISOString() ?? null,
+      isPlanStripeManaged: Boolean(planOwner.stripeSubscriptionId && !isManualProSubscriptionId(planOwner.stripeSubscriptionId)),
+    };
+  });
+
+  // The plan badge describes workspace access. Only its direct subscriber gets a price.
+  const directSubscribers = withPlan.filter(member =>
+    member.id === member.planOwnerId && member.planTier === 'PRO' &&
+    member.isPlanStripeManaged && member.stripeSubscriptionId?.startsWith('sub_')
+  );
+  const rates = await getDirectSubscriptionRates(directSubscribers.map(member => member.stripeSubscriptionId!));
+  const directRates = new Map(directSubscribers.map(member =>
+    [member.id, rates.get(member.stripeSubscriptionId!) ?? 'Rate unavailable'] as const
+  ));
 
   const sorted = [...withPlan].sort((a, b) => {
     const companyA = (a.company?.name || '').toLowerCase();
@@ -53,8 +78,8 @@ export default async function AdminUsersPage() {
         <div>
           <h1 className="text-3xl font-semibold text-gray-900">Sitewide Users</h1>
         </div>
-        <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-sm">
-          <AdminUsersTable members={sorted} />
+        <div className="min-w-0 rounded-2xl border border-zinc-200 bg-white shadow-sm">
+          <AdminUsersTable viewerId={user.id} switched={Boolean(user.switchBackEmail)} members={sorted.map(member => ({ ...member, subscriptionRate: directRates.get(member.id) }))} />
         </div>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { resolveInvoiceFeeMode } from '@/lib/invoice-fees';
 // src/components/InvoicePDF.tsx
 import { Document, Page, Text, View, StyleSheet, Image, Font, Link } from '@react-pdf/renderer';
 import {
@@ -7,6 +8,7 @@ import {
   resolveInvoiceCompanyPreview,
   resolveInvoicePaymentMethods,
 } from '@/lib/invoice-presentation';
+import { getInvoiceDisplayTotals, getInvoiceLineDisplayAmount } from '@/lib/invoice-display';
 import { getStripeFeeConfig, getStripeFeeConfigForMethod } from '@/lib/payments/stripe-fees';
 import { resolveAppBaseUrl } from '@/lib/app-url';
 
@@ -119,6 +121,14 @@ const styles = StyleSheet.create({
     fontWeight: 700,
     color: '#374151',
     marginBottom: 10,
+  },
+  invoiceTitle: {
+    maxWidth: 240,
+    fontSize: 12,
+    fontWeight: 600,
+    color: '#1f2937',
+    textAlign: 'right',
+    marginBottom: 4,
   },
   metaRow: {
     flexDirection: 'row',
@@ -353,6 +363,8 @@ type InvoicePDFProps = {
   client: any;
   user?: any;
   portalLink?: string | null;
+  publicInvoice?: boolean;
+  paymentInstructions?: string;
 };
 
 const formatLongDate = (value?: string | Date | null) => {
@@ -362,7 +374,7 @@ const formatLongDate = (value?: string | Date | null) => {
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 };
 
-export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProps) => {
+export const InvoicePDF = ({ invoice, client, user, portalLink, publicInvoice = false, paymentInstructions }: InvoicePDFProps) => {
   const brandColor = resolveBrandColor(user?.company?.primaryColor ?? null);
   const onBrandColor = resolveOnBrandTextColor(brandColor);
   const logoCandidate = user?.company?.logoUrl ?? user?.logoDataUrl;
@@ -376,25 +388,24 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
     }
   })();
 
-  const totals = invoice.items.reduce(
-    (acc: any, item: any) => {
-      const qty = Number(item.quantity) || 0;
-      const unitPrice = Number(item.unitPrice) || 0;
-      const lineSubtotal = qty * unitPrice;
-      acc.subtotal += lineSubtotal;
-      acc.total += lineSubtotal;
-      return acc;
-    },
-    { subtotal: 0, total: 0 }
-  );
+  const totals = getInvoiceDisplayTotals(invoice);
 
   const issuedOn = formatLongDate(invoice.issueDate);
   const dueOn = formatLongDate(invoice.dueDate);
-  const paidOn = invoice.status === 'PAID' ? formatLongDate(invoice.updatedAt) : null;
+  const paidOn = invoice.status === 'PAID' ? formatLongDate(invoice.paidAt ?? invoice.updatedAt) : null;
   const isPaid = invoice.status === 'PAID';
 
   const companyForPreview = resolveInvoiceCompanyPreview(user);
-  const paymentMethods = resolveInvoicePaymentMethods(user, { invoiceId: invoice.id, qrSize: 160 });
+  const recurringApplyStripeFee = resolveInvoiceFeeMode(invoice, user?.company) === 'client_pays';
+  const paymentMethods = resolveInvoicePaymentMethods(user, {
+    invoiceId: invoice.id,
+    qrSize: 160,
+    includeQr: !publicInvoice,
+    omitCountryFallback: publicInvoice,
+    applyStripeFeeOverride: recurringApplyStripeFee,
+  });
+
+  if (publicInvoice && paymentInstructions !== undefined) paymentMethods.customInstructions = paymentInstructions.trim();
 
   const fromLines = [
     ...(companyForPreview?.address ? companyForPreview.address.split('\n') : []),
@@ -408,6 +419,7 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
     client?.contactName,
     client?.email,
     formatPhoneForDisplay(client?.phone),
+    ...(publicInvoice && client?.address ? client.address.split("\n") : []),
   ].filter(Boolean);
 
   const checkToLines = (paymentMethods.checkToLines ?? []).filter((line) => line.trim().length > 0);
@@ -419,7 +431,7 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
     paymentMethods.payOnlineEnabled ||
     showCheckCard ||
     showZelleCard ||
-    showVenmoCard;
+    showVenmoCard || Boolean(paymentMethods.customInstructions);
 
   const noMethodsMessage = getNoPaymentMethodsMessage(
     paymentMethods.contactPhone,
@@ -431,7 +443,7 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
     recurringDayOfMonth: invoice.recurringDayOfMonth,
     recurringDayOfWeek: invoice.recurringDayOfWeek,
   });
-  const showPaymentPage = !invoice.status || invoice.status !== 'PAID';
+  const showPaymentPage = !publicInvoice && (!invoice.status || invoice.status !== 'PAID');
   const cardFeeConfig = getStripeFeeConfig();
   const achFeeConfig = getStripeFeeConfigForMethod('us_bank_account');
   const processingFeeMessage = paymentMethods.applyStripeFee
@@ -445,6 +457,91 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
   const resolvedPortalLink =
     portalLink ||
     (portalToken ? `${resolveAppBaseUrl()}/client/${encodeURIComponent(portalToken)}` : null);
+
+  const paymentSection = (
+<View style={[styles.section, styles.paymentWrap]}>
+            <Text style={styles.sectionLabel}>Payment Methods</Text>
+            {(showVenmoCard || showZelleCard || showCheckCard) && (
+              <View style={styles.paymentGrid}>
+                {showVenmoCard && (
+                  <View style={styles.paymentCard}>
+                    <Text style={styles.paymentTitle}>Venmo</Text>
+                    <Text style={styles.paymentValue}>{paymentMethods.venmoHandle}</Text>
+                    {paymentMethods.venmoQrUrl ? (
+                      <Image src={paymentMethods.venmoQrUrl} style={styles.qr} />
+                    ) : null}
+                  </View>
+                )}
+
+                {showZelleCard && (
+                  <View
+                    style={
+                      showVenmoCard && showCheckCard
+                        ? [styles.paymentCard, styles.paymentMiddleCard]
+                        : showVenmoCard || showCheckCard
+                        ? [styles.paymentCard, { marginLeft: 8 }]
+                        : styles.paymentCard
+                    }
+                  >
+                    <Text style={styles.paymentTitle}>Zelle</Text>
+                    <Text style={styles.paymentValue}>{paymentMethods.zelleHandle}</Text>
+                  </View>
+                )}
+
+                {showCheckCard && (
+                  <View
+                    style={
+                      showVenmoCard || showZelleCard
+                        ? [styles.paymentCard, { marginLeft: 8 }]
+                        : styles.paymentCard
+                    }
+                  >
+                    <Text style={styles.paymentTitle}>Check</Text>
+                    <Text style={styles.paymentValue}>Make checks payable to {checkToLines[0]}.</Text>
+                    {checkToLines.slice(1).map((line: string, idx: number) => (
+                      <Text key={`${line}-${idx}`} style={styles.paymentValue}>
+                        {line}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
+
+            {paymentMethods.payOnlineEnabled && (
+              <View style={styles.payLinkRow}>
+                {paymentMethods.payLink ? (
+                  <Link style={[styles.ctaButton, { backgroundColor: brandColor }]} src={paymentMethods.payLink}>
+                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Click Here to Pay Invoice Online</Text>
+                  </Link>
+                ) : (
+                  <View style={[styles.ctaButton, { backgroundColor: brandColor }]}>
+                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Click Here to Pay Invoice Online</Text>
+                  </View>
+                )}
+                {!paymentMethods.payLink ? (
+                  <Text style={styles.payHint}>Payment link will be generated when sent.</Text>
+                ) : null}
+                {processingFeeMessage ? <Text style={styles.feeHint}>{processingFeeMessage}</Text> : null}
+              </View>
+            )}
+            {resolvedPortalLink ? (
+              <View style={styles.payLinkRow}>
+                <Link style={[styles.ctaButton, { backgroundColor: brandColor }]} src={resolvedPortalLink}>
+                  <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>View Public Portal</Text>
+                </Link>
+              </View>
+            ) : null}
+
+            {paymentMethods.customInstructions && (
+              <View style={styles.section}>
+                <Text style={styles.sectionLabel}>Custom Payment Instructions</Text>
+                <Text style={styles.sectionText}>{paymentMethods.customInstructions}</Text>
+              </View>
+            )}
+            {!hasAnyPaymentMethod && <Text style={[styles.sectionText, { marginTop: 8 }]}>{noMethodsMessage}</Text>}
+          </View>
+  );
 
   return (
     <Document>
@@ -473,8 +570,9 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
                 </View>
               ) : null}
             </View>
+            {invoice.title?.trim() ? <Text style={styles.invoiceTitle}>{invoice.title.trim()}</Text> : null}
             {invoice.invoiceNumber ? <Text style={styles.docNumber}>#{invoice.invoiceNumber}</Text> : null}
-            {issuedOn && (
+            {!isPaid && issuedOn && (
               <View style={styles.metaRow}>
                 <Text style={styles.metaLabel}>Date: </Text>
                 <Text style={styles.metaValue}>{issuedOn}</Text>
@@ -516,10 +614,10 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
           {invoice.items.map((item: any, i: number) => {
             const qty = Number(item.quantity) || 0;
             const unitPrice = Number(item.unitPrice) || 0;
-            const lineTotal = qty * unitPrice;
+            const lineTotal = getInvoiceLineDisplayAmount(item);
             const isLast = i === invoice.items.length - 1;
             return (
-              <View key={i} style={isLast ? [styles.tableRow, styles.tableRowLast] : styles.tableRow}>
+              <View key={i} wrap={!publicInvoice} style={isLast ? [styles.tableRow, styles.tableRowLast] : styles.tableRow}>
                 <Text style={[styles.tableCell, { flex: 3 }]}>{item.description || item.name || ''}</Text>
                 <Text style={[styles.tableCellMuted, styles.right, { flex: 1 }]}>{qty}</Text>
                 <Text style={[styles.tableCellMuted, styles.right, { flex: 1 }]}>{currency.format(unitPrice)}</Text>
@@ -534,6 +632,12 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
             <Text style={styles.totalsLabel}>Subtotal</Text>
             <Text style={styles.totalsValue}>{currency.format(totals.subtotal)}</Text>
           </View>
+          {totals.tax > 0 ? (
+            <View style={styles.totalsLine}>
+              <Text style={styles.totalsLabel}>Tax</Text>
+              <Text style={styles.totalsValue}>{currency.format(totals.tax)}</Text>
+            </View>
+          ) : null}
           <View style={styles.totalFinal}>
             <Text style={styles.totalFinalLabel}>Total</Text>
             <Text style={[styles.totalFinalValue, { color: brandColor }]}>{currency.format(totals.total)}</Text>
@@ -546,6 +650,8 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
             <Text style={styles.sectionText}>{invoice.notes}</Text>
           </View>
         ) : null}
+
+        {publicInvoice && hasAnyPaymentMethod ? paymentSection : null}
 
         {recurringPaymentTerms ? (
           <View style={styles.section}>
@@ -565,81 +671,7 @@ export const InvoicePDF = ({ invoice, client, user, portalLink }: InvoicePDFProp
       </Page>
       {showPaymentPage ? (
         <Page size="A4" style={styles.page}>
-          <View style={[styles.section, styles.paymentWrap]}>
-            <Text style={styles.sectionLabel}>Payment Methods</Text>
-            {(showVenmoCard || showZelleCard || showCheckCard) && (
-              <View style={styles.paymentGrid}>
-                {showVenmoCard && (
-                  <View style={styles.paymentCard}>
-                    <Text style={styles.paymentTitle}>Venmo</Text>
-                    <Text style={styles.paymentValue}>{paymentMethods.venmoHandle}</Text>
-                    {paymentMethods.venmoQrUrl ? (
-                      <Image src={paymentMethods.venmoQrUrl} style={styles.qr} />
-                    ) : null}
-                  </View>
-                )}
-
-                {showZelleCard && (
-                  <View
-                    style={
-                      showVenmoCard && showCheckCard
-                        ? [styles.paymentCard, styles.paymentMiddleCard]
-                        : showVenmoCard || showCheckCard
-                        ? [styles.paymentCard, { marginLeft: 8 }]
-                        : styles.paymentCard
-                    }
-                  >
-                    <Text style={styles.paymentTitle}>Zelle</Text>
-                    <Text style={styles.paymentValue}>{paymentMethods.zelleHandle}</Text>
-                  </View>
-                )}
-
-                {showCheckCard && (
-                  <View
-                    style={
-                      showVenmoCard || showZelleCard
-                        ? [styles.paymentCard, { marginLeft: 8 }]
-                        : styles.paymentCard
-                    }
-                  >
-                    <Text style={styles.paymentTitle}>Check</Text>
-                    {checkToLines.map((line: string, idx: number) => (
-                      <Text key={`${line}-${idx}`} style={styles.paymentValue}>
-                        {line}
-                      </Text>
-                    ))}
-                  </View>
-                )}
-              </View>
-            )}
-
-            {paymentMethods.payOnlineEnabled && (
-              <View style={styles.payLinkRow}>
-                {paymentMethods.payLink ? (
-                  <Link style={[styles.ctaButton, { backgroundColor: brandColor }]} src={paymentMethods.payLink}>
-                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Click Here to Pay Invoice Online</Text>
-                  </Link>
-                ) : (
-                  <View style={[styles.ctaButton, { backgroundColor: brandColor }]}>
-                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Click Here to Pay Invoice Online</Text>
-                  </View>
-                )}
-                {!paymentMethods.payLink ? (
-                  <Text style={styles.payHint}>Payment link will be generated when sent.</Text>
-                ) : null}
-                {processingFeeMessage ? <Text style={styles.feeHint}>{processingFeeMessage}</Text> : null}
-              </View>
-            )}
-            {resolvedPortalLink ? (
-              <View style={styles.payLinkRow}>
-                <Link style={[styles.ctaButton, { backgroundColor: brandColor }]} src={resolvedPortalLink}>
-                  <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>View Public Portal</Text>
-                </Link>
-              </View>
-            ) : null}
-
-            {!hasAnyPaymentMethod && <Text style={[styles.sectionText, { marginTop: 8 }]}>{noMethodsMessage}</Text>}
-          </View>
+          {paymentSection}
           <View style={styles.footer}>
             <Text style={styles.thankYou}>Thank you for your business!</Text>
             {String(user?.planTier || '').toUpperCase() === 'FREE' ? (

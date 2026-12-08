@@ -1,3 +1,5 @@
+import { PagedBody } from '@/components/lists/PagedBody';
+import { RecordTable } from '@/components/lists/RecordTable';
 import type { PaymentProvider, PaymentStatus } from '@prisma/client';
 
 type PaymentActivityRow = {
@@ -121,8 +123,8 @@ export default function PaymentsActivityTable({ rows }: { rows: PaymentActivityR
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-zinc-200">
+        <div className="min-w-0">
+          <RecordTable columns={['When','Invoice','Client','Event','Source','Method','Amount Impact','Reference']} optional={['Source', 'Reference']} className="w-full divide-y divide-zinc-200">
             <thead className="bg-zinc-50">
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">When</th>
@@ -135,7 +137,7 @@ export default function PaymentsActivityTable({ rows }: { rows: PaymentActivityR
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Reference</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 bg-white">
+            <PagedBody className="divide-y divide-zinc-100 bg-white">
               {rows.map((row) => {
                 const impact = getAmountImpact(row);
                 const when = row.paidAt ?? row.updatedAt ?? row.createdAt;
@@ -173,8 +175,8 @@ export default function PaymentsActivityTable({ rows }: { rows: PaymentActivityR
                   </td>
                 </tr>
               )}
-            </tbody>
-          </table>
+            </PagedBody>
+          </RecordTable>
         </div>
       </div>
     </div>

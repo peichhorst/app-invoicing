@@ -1,6 +1,14 @@
+import { parsePaidDate } from '@/lib/paid-date';
+import { settledPaymentStatuses } from '@/lib/invoice-status';
+import { PaymentProvider } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import React from 'react';
+import { renderToBuffer } from '@react-pdf/renderer';
+import { InvoicePDF } from '@/components/InvoicePDF';
+import { uploadToCloudinary, generatePublicId } from '@/lib/cloudinary';
+import { resolveAppBaseUrl } from '@/lib/app-url';
 
 export async function PATCH(
   request: NextRequest,
@@ -41,18 +49,70 @@ export async function PATCH(
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
+  if (!['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(invoice.status)) {
+    return NextResponse.json({ error: 'Only paid invoices have a paid date.' }, { status: 400 });
+  }
   const payload = await request.json().catch(() => null);
-  const paidAtRaw = payload?.paidAt;
-  const paidAt = paidAtRaw ? new Date(paidAtRaw) : null;
-  if (!paidAt || Number.isNaN(paidAt.getTime())) {
-    console.error('Invalid paid date payload', payload);
-    return NextResponse.json({ error: 'Invalid paid date' }, { status: 400 });
+  const paidAt = parsePaidDate(payload?.paidAt);
+  if (!paidAt) return NextResponse.json({ error: 'Choose a valid paid date.' }, { status: 400 });
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const latestPayment = await tx.payment.findFirst({
+      where: { invoiceId: invoice.id, status: { in: [...settledPaymentStatuses] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, provider: true },
+    });
+    if (latestPayment?.provider !== PaymentProvider.manual) return null;
+    await tx.payment.update({ where: { id: latestPayment.id }, data: { paidAt } });
+    return tx.invoice.update({ where: { id: invoice.id, status: invoice.status }, data: { paidAt } });
+  }, { isolationLevel: 'Serializable' }).catch((error: unknown) => {
+    const code = (error as { code?: string } | null)?.code;
+    if (code === 'P2025' || code === 'P2034') return undefined;
+    throw error;
+  });
+  if (updated === undefined) {
+    return NextResponse.json({ error: 'The invoice changed. Refresh and try again.' }, { status: 409 });
+  }
+  if (!updated) {
+    return NextResponse.json({ error: 'Only manually recorded payments can have their paid date changed.' }, { status: 409 });
   }
 
-  const updated = await prisma.invoice.update({
-    where: { id: invoice.id },
-    data: { paidAt },
-  });
+  try {
+    const invoiceWithRelations = await prisma.invoice.findUnique({
+      where: { id: invoice.id },
+      include: {
+        client: { include: { portalUser: true } },
+        items: true,
+        recurringParent: { select: { stripeFeeResponsibility: true } },
+        user: { include: { company: true } },
+      },
+    });
+
+    if (invoiceWithRelations) {
+      const portalToken = invoiceWithRelations.client?.portalUser?.portalToken ?? null;
+      const portalLink = portalToken
+        ? `${resolveAppBaseUrl()}/client/${encodeURIComponent(portalToken)}`
+        : null;
+
+      const pdfElement = React.createElement(InvoicePDF as any, {
+        invoice: invoiceWithRelations,
+        client: invoiceWithRelations.client,
+        user: invoiceWithRelations.user,
+        portalLink,
+      }) as React.ReactElement;
+
+      const pdfBuffer = await renderToBuffer(pdfElement as any);
+      const publicId = generatePublicId('invoice', invoiceWithRelations.id);
+      const result = await uploadToCloudinary(pdfBuffer, publicId, 'raw');
+
+      await prisma.invoice.update({
+        where: { id: invoiceWithRelations.id },
+        data: { pdfUrl: result.secure_url },
+      });
+    }
+  } catch (error) {
+    console.error('Failed to refresh invoice PDF after paid-date update', error);
+  }
 
   return NextResponse.json({ paidAt: updated.paidAt?.toISOString() });
 }

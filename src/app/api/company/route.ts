@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { getCurrentUser } from '@/lib/auth';
+import { canManageCompanySettings } from '@/lib/company-permissions';
 import prisma from '@/lib/prisma';
 import { normalizeStateValue as normalizeStateValueFromLib } from '@/lib/states';
 
@@ -24,6 +25,7 @@ type CompanyPayload = {
   zelleHandle?: string | null;
   mailToAddressEnabled?: boolean | null;
   mailToAddressTo?: string | null;
+  customPaymentInstructions?: string | null;
   trackdriveLeadToken?: string | null;
   trackdriveLeadEnabled?: boolean | null;
   completeOnboarding?: boolean;
@@ -72,7 +74,7 @@ export async function PUT(request: Request) {
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  if (user.role !== 'OWNER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
+  if (!canManageCompanySettings(user.role)) {
     return NextResponse.json({ error: 'Only owners, admins, or superadmins may update the company name' }, { status: 403 });
   }
   let companyId = user.companyId;
@@ -87,7 +89,16 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
   }
 
-  let name = body.name?.trim() || user.companyName?.trim();
+  if (body.customPaymentInstructions !== undefined && body.customPaymentInstructions !== null &&
+      (typeof body.customPaymentInstructions !== 'string' || body.customPaymentInstructions.trim().length > 1000)) {
+    return NextResponse.json({ error: 'Custom payment instructions must be text of 1,000 characters or fewer.' }, { status: 400 });
+  }
+
+  if (body.completeOnboarding) {
+    return NextResponse.json({ error: 'Open the setup page to finish onboarding.' }, { status: 409 });
+  }
+
+  const name = body.name?.trim() || user.companyName?.trim();
   if (!companyId) {
     if (!name) {
       return NextResponse.json({ error: 'Company name is required to create your workspace' }, { status: 400 });
@@ -158,7 +169,7 @@ export async function PUT(request: Request) {
     }
   }
 
-  const canUpdateWebsite = user.role === 'OWNER' || user.role === 'ADMIN' || user.role === 'SUPERADMIN';
+  const canUpdateWebsite = canManageCompanySettings(user.role);
   if (!canUpdateWebsite && body.websiteUrl !== undefined) {
     return NextResponse.json(
       { error: 'Only owners, admins, or superadmins may update the website' },
@@ -221,6 +232,9 @@ export async function PUT(request: Request) {
   if (body.mailToAddressTo !== undefined) {
     data.mailToAddressTo = sanitizeText(body.mailToAddressTo);
   }
+  if (body.customPaymentInstructions !== undefined) {
+    data.customPaymentInstructions = sanitizeText(body.customPaymentInstructions);
+  }
   if (body.trackdriveLeadToken !== undefined) {
     data.trackdriveLeadToken = sanitizeText(body.trackdriveLeadToken);
   }
@@ -262,9 +276,6 @@ export async function PUT(request: Request) {
         { status: 400 },
       );
     }
-  }
-  if (body.completeOnboarding) {
-    data.isOnboarded = true;
   }
 
   if (wantsWebhookSecretUpdate) {
@@ -333,12 +344,13 @@ export async function PUT(request: Request) {
   } catch (error) {
     // Print full error details for debugging
     console.error('API /api/company error:', error);
-    let details = {};
+    let details: Record<string, unknown> = {};
     if (error && typeof error === 'object') {
+      const errorRecord = error as Record<string, unknown>;
       details = {
-        ...(error as any),
-        stack: (error as any).stack,
-        code: (error as any).code,
+        ...errorRecord,
+        stack: errorRecord.stack,
+        code: errorRecord.code,
       };
     }
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error), details }, { status: 500 });

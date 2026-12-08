@@ -507,7 +507,7 @@ const SimpleChatBot = () => {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-4 pb-20">
+      <div className="flex-1 overflow-y-auto p-4 pb-36 md:pb-24">
         <div className="max-w-4xl mx-auto space-y-4">
           {messages.map((message) => (
             <div
@@ -574,7 +574,7 @@ const SimpleChatBot = () => {
         </div>
       </div>
 
-      <div className="bg-white border-t p-4 fixed bottom-0 left-0 right-0">
+      <div className="fixed bottom-16 left-0 right-0 z-50 border-t bg-white p-4 md:bottom-0">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center gap-2">
           {canSuperAdminReply && (
             <div className="flex flex-1 flex-col gap-2">

@@ -1,153 +1,107 @@
-'use client';
+"use client";
 
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import type { ReadinessSummary } from '@/lib/readiness';
+import { Download, FileDown, Printer } from 'lucide-react';
+import type { ReadinessCheck, ReadinessSummary } from '@/lib/readiness';
 
-const HEAT_COLORS = ['#fee2e2', '#fecaca', '#fdba74', '#fde68a', '#86efac', '#4ade80'];
-
-function getHeatColor(percent: number) {
-  if (percent >= 85) return HEAT_COLORS[5];
-  if (percent >= 70) return HEAT_COLORS[4];
-  if (percent >= 50) return HEAT_COLORS[3];
-  if (percent >= 30) return HEAT_COLORS[2];
-  if (percent >= 10) return HEAT_COLORS[1];
-  return HEAT_COLORS[0];
-}
-
-type Props = {
-  summary: ReadinessSummary;
+const resultLabels: Record<ReadinessCheck['result'], string> = {
+  failed: 'Check failed', reported: 'Issue reported', unverified: 'Needs verification', passed: 'Passed',
 };
 
-export default function ReadinessDashboardClient({ summary }: Props) {
-  const heatmapData = [...summary.todoSections, ...summary.qaSections]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .slice(0, 12);
+const colors = {
+  failed: 'bg-red-100 text-red-900', reported: 'bg-amber-100 text-amber-900',
+  unverified: 'bg-zinc-100 text-zinc-700', passed: 'bg-emerald-100 text-emerald-900',
+};
 
-  const riskByModule = summary.qaSections.map((item) => ({
-    module: item.name,
-    score: item.percent,
-    risk: 100 - item.percent,
-  }));
+function formatDate(value: string) {
+  const dateOnly = value.length === 10;
+  return new Intl.DateTimeFormat('en-US', {
+    year: 'numeric', month: 'short', day: 'numeric', timeZone: dateOnly ? 'UTC' : 'America/Los_Angeles',
+  }).format(new Date(dateOnly ? value + 'T00:00:00Z' : value));
+}
 
-  const qaCoverageData = [
-    { name: 'Passed', value: summary.qaTotals.completed, color: '#16a34a' },
-    { name: 'Pending', value: summary.qaTotals.pending, color: '#f59e0b' },
-    { name: 'Failed sign-offs', value: summary.signoffs.fail, color: '#dc2626' },
-  ];
+function CheckCard({ check }: { check: ReadinessCheck }) {
+  return (
+    <article id={check.id} aria-labelledby={check.id + '-title'} className="scroll-mt-20 break-inside-avoid rounded-xl border border-zinc-200 bg-white p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <h3 id={check.id + '-title'} className="text-base font-semibold text-zinc-900">{check.title}</h3>
+        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${colors[check.result]}`}>{resultLabels[check.result]}</span>
+      </div>
+      <p className="mt-1 text-xs font-medium text-zinc-600">
+        {check.environment}{check.evidenceDate && <> · <time dateTime={check.evidenceDate}>{formatDate(check.evidenceDate)}</time></>}
+      </p>
+      <p className="mt-3 text-sm leading-6 text-zinc-700">{check.evidence}</p>
+      <dl className="mt-3 grid gap-3 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="font-semibold text-zinc-900">{check.result === 'passed' ? 'When to recheck' : 'Next action'}</dt>
+          <dd className="mt-1 break-words leading-5 text-zinc-700">{check.action}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold text-zinc-900">Pass when</dt>
+          <dd className="mt-1 leading-5 text-zinc-700">{check.expected}</dd>
+        </div>
+      </dl>
+      {check.sources.length > 0 && <p className="mt-3 break-words text-xs text-zinc-600">
+        <span className="font-semibold">Evidence source</span> · {check.sources.join(', ')}
+      </p>}
+    </article>
+  );
+}
 
-  const burndownData = summary.todoSections.map((item) => ({
-    bucket: item.name,
-    done: item.completed,
-    open: item.pending,
-  }));
+function download(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export default function ReadinessDashboardClient({ summary }: { summary: ReadinessSummary }) {
+  const open = summary.checks.filter(check => check.result !== 'passed');
+  const passed = summary.checks.filter(check => check.result === 'passed');
+  const first = open[0];
+  const buttonStyle = 'inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50';
+
+  function exportReport(format: 'csv' | 'json') {
+    const exportedAt = new Date().toISOString();
+    const name = `readiness-${exportedAt.slice(0, 10)}.${format}`;
+    if (format === 'json') {
+      download(name, JSON.stringify({ exportedAt, ...summary }, null, 2), 'application/json');
+      return;
+    }
+    const rows = [
+      ['Check', 'Result', 'Environment', 'Evidence date', 'What we know', 'Next action', 'Pass when', 'Evidence source'],
+      ...summary.checks.map(c => [c.title, resultLabels[c.result], c.environment, c.evidenceDate ?? '', c.evidence, c.action, c.expected, c.sources.join(', ')]),
+    ];
+    const csv = rows.map(row => row.map(cell => '"' + cell.replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    download(name, csv, 'text/csv;charset=utf-8');
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div className="rounded-2xl border border-brand-primary-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-brand-primary-600">Release Readiness</p>
-          <p className="mt-2 text-4xl font-bold text-zinc-900">{summary.releaseReadiness}%</p>
-          <p className="mt-1 text-sm text-zinc-600">{summary.releaseStage}</p>
-        </div>
-        <div className="rounded-2xl border border-brand-primary-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-brand-primary-600">QA Checklist</p>
-          <p className="mt-2 text-4xl font-bold text-zinc-900">{summary.qaTotals.total}</p>
-          <p className="mt-1 text-sm text-zinc-600">
-            {summary.qaTotals.completed} complete, {summary.qaTotals.pending} pending
-          </p>
-        </div>
-        <div className="rounded-2xl border border-brand-primary-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-brand-primary-600">QA Sign-offs</p>
-          <p className="mt-2 text-4xl font-bold text-zinc-900">{summary.signoffs.pass + summary.signoffs.fail}</p>
-          <p className="mt-1 text-sm text-zinc-600">
-            {summary.signoffs.pass} pass, {summary.signoffs.fail} fail
-          </p>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-brand-primary-200 bg-white p-4 shadow-sm">
-        <h2 className="mb-4 text-lg font-semibold text-brand-primary-700">Feature Completion Heatmap</h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {heatmapData.map((item) => (
-            <div
-              key={item.name}
-              className="rounded-lg border border-zinc-200 p-3"
-              style={{ backgroundColor: getHeatColor(item.percent) }}
-            >
-              <p className="text-sm font-semibold text-zinc-900">{item.name}</p>
-              <p className="text-xs text-zinc-700">
-                {item.completed}/{item.total} ({item.percent}%)
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-brand-primary-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 text-lg font-semibold text-brand-primary-700">Stability / Risk by Module</h2>
-          <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={riskByModule} margin={{ top: 10, right: 10, left: 0, bottom: 70 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="module" interval={0} angle={-30} textAnchor="end" height={70} fontSize={12} />
-                <YAxis domain={[0, 100]} />
-                <Tooltip />
-                <Bar dataKey="score" radius={[4, 4, 0, 0]}>
-                  {riskByModule.map((item) => (
-                    <Cell
-                      key={item.module}
-                      fill={item.score >= 80 ? '#16a34a' : item.score >= 50 ? '#f59e0b' : '#dc2626'}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-brand-primary-200 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 text-lg font-semibold text-brand-primary-700">QA Pass / Fail Coverage</h2>
-          <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={qaCoverageData} dataKey="value" nameKey="name" outerRadius={100} innerRadius={55}>
-                  {qaCoverageData.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-brand-primary-200 bg-white p-4 shadow-sm">
-        <h2 className="mb-4 text-lg font-semibold text-brand-primary-700">Priority Burndown (Now / Next / Later)</h2>
-        <div className="h-[300px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={burndownData} margin={{ top: 10, right: 10, left: 0, bottom: 20 }}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="bucket" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="done" stackId="a" fill="#16a34a" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="open" stackId="a" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+    <div className="space-y-7">
+      <section className="rounded-2xl border border-brand-primary-200 bg-white p-5 shadow-sm" aria-label="Readiness summary">
+        <h2 className="text-xl font-semibold text-zinc-900">
+          {summary.open === 0 ? 'All listed checks passed' : `${summary.open} ${summary.open === 1 ? 'check needs' : 'checks need'} attention`}
+        </h2>
+        <p className="mt-1 text-sm text-zinc-600">
+          {passed.length} of {summary.checks.length} passed in the environment shown.
+        </p>
+        {first && <a href={'#' + first.id} className="mt-3 inline-block text-sm font-semibold text-brand-primary-700 underline underline-offset-4">
+          Review first open check · {first.title}
+        </a>}
+      </section>
+      {open.length > 0 && <section aria-labelledby="open-checks" className="space-y-3">
+        <h2 id="open-checks" className="text-xl font-semibold">Needs attention</h2>
+        {open.map(check => <CheckCard key={check.id} check={check} />)}
+      </section>}
+      {passed.length > 0 && <section aria-labelledby="passed-checks" className="space-y-3">
+        <h2 id="passed-checks" className="text-xl font-semibold">Passed checks</h2>
+        {passed.map(check => <CheckCard key={check.id} check={check} />)}
+      </section>}
+      <div className="flex flex-wrap gap-2 print:hidden">
+        <button className={buttonStyle} type="button" onClick={() => exportReport('csv')}><FileDown size={16} />Export CSV</button>
+        <button className={buttonStyle} type="button" onClick={() => exportReport('json')}><Download size={16} />Export JSON</button>
+        <button className={buttonStyle} type="button" onClick={() => window.print()}><Printer size={16} />Print / PDF</button>
       </div>
     </div>
   );

@@ -12,7 +12,7 @@ vi.mock('@/lib/stripe', () => ({
 }));
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: {
+  default: {
     payment: {
       findFirst: vi.fn(),
       findUnique: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock('@/lib/webhook-logger', () => ({
 }));
 
 import { stripe } from '@/lib/stripe';
-import { prisma } from '@/lib/prisma';
+import prisma from '@/lib/prisma';
 import { reconcileInvoiceStatus } from '@/lib/payments';
 import { handleStripeEvent } from '@/lib/stripe-webhooks';
 

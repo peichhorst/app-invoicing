@@ -95,7 +95,7 @@ export default async function ClientPortalPage(props: ClientPortalPageProps) {
   );
   const alwaysPro = process.env.NEXT_PUBLIC_ALWAYS_PRO === 'true';
   const payOnlineEnabled = (plan.effectiveTier === 'PRO' && hasStripeConfig) || alwaysPro;
-  const appBase = process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app';
+  const appBase = process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app';
 
   const company = portalUser.client.company;
   const companyName = company?.name ?? 'Your company';

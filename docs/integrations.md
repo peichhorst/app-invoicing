@@ -12,8 +12,10 @@ The Integrations module connects ClientWave with your existing tools and service
 - **Public Booking Time Zone Selector**: Visitors can switch display timezone on booking pages without changing host availability rules
 - **Meeting Invites**: Send calendar invitations to clients
 - **Conflict Prevention**: Avoid double-booking scenarios
-- **OAuth Base URL**: Google Calendar OAuth callback and webhook URLs are currently hard-forced to `https://www.clientwave.app` (no localhost/env fallback) to avoid callback drift during production rollout.
-- **Connected State UI**: When connected, Settings shows a Stripe-style emerald `Connected` badge with check icon, and the `Disconnect` action appears directly beneath that status indicator.
+- **OAuth Base URL**: Google Calendar OAuth callback and webhook URLs use the canonical production origin `https://clientwave.app` to avoid callback drift during production rollout.
+- **Connected State UI**: When connected, Settings > Integrations shows a Stripe-style emerald `Connected` badge with check icon, and the `Disconnect` action appears directly beneath that status indicator.
+- **Settings IA**: Google lives under a dedicated `Integrations` tab, while booking setup remains under `Scheduling`.
+- **Outgoing Email Preference**: Settings > Integrations includes an explicit sending choice between `Send from ClientWave` and `Send from connected Gmail`. Gmail sending is only selectable when Google is connected; disconnecting Google resets sending back to ClientWave.
 - **Booking Link Copy**: Scheduling public booking links include a one-click copy action, matching the embed snippet copy workflow.
 - **Availability-Gated Share/Embed**: In Scheduling, the `Share & Embed` block appears below availability settings, is greyed out until at least one day is selected, and includes an accordion summary of chosen slots.
 
@@ -23,6 +25,13 @@ The Integrations module connects ClientWave with your existing tools and service
 - Calendar availability remains based on the host schedule, while slot labels and selected date/time display in the chosen visitor timezone.
 - Booking submission is still saved in UTC and synced to calendar integrations as normal.
 - The booking panel shows **Meeting length** above slot options so visitors understand session duration before selecting a time.
+
+**Usage Example (Gmail vs ClientWave Sending):**
+- Open **Settings > Integrations**.
+- Connect Google if it is not already connected.
+- In **Outgoing Email**, choose **Send from connected Gmail** if you want `sendEmailForUser()` flows to use the connected mailbox.
+- Choose **Send from ClientWave** if you want those same flows to stay on ClientWave delivery while keeping calendar sync enabled.
+- Disconnecting Google removes the Gmail option and returns sending to ClientWave automatically.
 
 #### Microsoft Outlook
 - **Exchange Support**: Direct integration with Exchange servers
@@ -239,3 +248,7 @@ The Integrations module connects ClientWave with your existing tools and service
 ## Support
 
 For questions about integrations, consult our [FAQ](./faq.md) or contact support at [support@clientwave.app](mailto:support@clientwave.app).
+
+### Default Stripe Processing Fees
+
+The setting is now named **Default Stripe Processing Fees**. It supplies the starting choice for every new invoice and recurring schedule. Each invoice can override it in its editor. Saved invoice and recurring fee choices remain fixed when the workspace default changes. See [invoice defaults and overrides](./invoices.md#stripe-fee-defaults-and-invoice-overrides).

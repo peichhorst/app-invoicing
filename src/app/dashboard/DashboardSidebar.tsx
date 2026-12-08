@@ -1,8 +1,10 @@
 'use client';
+import { isDashboardNavActive } from '@/lib/dashboard-navigation';
 
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import type { LucideIcon } from 'lucide-react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -14,6 +16,7 @@ import {
   Settings,
   Home,
   Package,
+  Store,
   FileSignature,
   Files,
   Bell,
@@ -24,6 +27,7 @@ import {
   MessageCircle,
   BookOpen,
   Gauge,
+  Search,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeProvider';
 
@@ -93,19 +97,29 @@ function GroupUsersIcon(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
-const navItems = [
+type NavItem = {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  exact?: boolean;
+  requiresElevated?: boolean;
+  requiresSuperadmin?: boolean;
+};
+
+const navItems: NavItem[] = [
   { label: 'Dashboard', href: '/dashboard', icon: Home, exact: true },
   { label: 'Settings', href: '/dashboard/settings', icon: Settings },
-  { label: 'Scheduling', href: '/dashboard/scheduling', icon: Calendar },
+  { label: 'Appointments', href: '/dashboard/appointments', icon: Calendar },
+  { label: 'Opportunities', href: '/dashboard/opportunities', icon: Search },
   { label: 'Leads', href: '/dashboard/leads', icon: UserPlus },
   { label: 'Clients', href: '/dashboard/clients', icon: Users },
   { label: 'Proposals', href: '/dashboard/proposals', icon: FileText },
   { label: 'Contracts', href: '/dashboard/contracts', icon: FileSignature },
+  { label: 'Listings', href: '/dashboard/listings', icon: Store },
   { label: 'Products', href: '/dashboard/products', icon: Package, requiresElevated: true },
   { label: 'Invoices', href: '/dashboard/invoices', icon: FileText },
   { label: 'Recurring Payments', href: '/dashboard/recurring', icon: Repeat },
   { label: 'Reporting', href: '/dashboard/reporting', icon: BarChart2 },
-  { label: 'Readiness', href: '/dashboard/readiness', icon: Gauge },
   { label: 'Resources', href: '/dashboard/resources', icon: Files },
   { label: 'Compliance', href: '/dashboard/compliance', icon: PieChart },
   { label: 'Documentation', href: '/docs', icon: BookOpen },
@@ -155,8 +169,10 @@ export function DashboardSidebar({ className, role = null, profile = null }: Das
     root.style.setProperty('--color-brand-logo-text', logoText);
   }, []);
 
-  const checkActive = (href: string, exact?: boolean) => (exact ? pathname === href : pathname?.startsWith(href));
+  const checkActive = (href: string, exact?: boolean) => isDashboardNavActive(pathname, href, exact);
   const isTeamActive = Boolean(pathname?.startsWith('/dashboard/team'));
+  const isAdminUsersActive = Boolean(pathname?.startsWith('/dashboard/admin/users'));
+  const isReadinessActive = Boolean(pathname?.startsWith('/dashboard/readiness'));
 
   const companyLabel = profile?.company?.name?.trim() || profile?.companyName?.trim() || 'Personal account';
   const companyInitial = buildCompanyInitials(companyLabel);
@@ -167,6 +183,7 @@ export function DashboardSidebar({ className, role = null, profile = null }: Das
 
   const privilegedNav = role === 'OWNER' || role === 'ADMIN' || role === 'SUPERADMIN';
   const filteredNavItems = navItems.filter((item) => {
+    if (item.requiresSuperadmin && role !== 'SUPERADMIN') return false;
     if ((item.label === 'Reporting' || item.label === 'Compliance') && !privilegedNav) return false;
     if (item.requiresElevated && !privilegedNav) return false;
     return true;
@@ -316,14 +333,50 @@ export function DashboardSidebar({ className, role = null, profile = null }: Das
                 href="/dashboard/admin/users"
                 className={`group flex w-full items-center gap-3 px-5 py-2 transition ${
                   collapsed ? 'justify-center' : ''
-                } ${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} hover:bg-brand-primary-700 hover:text-[var(--color-brand-contrast)]`}
+                } ${
+                  isAdminUsersActive
+                    ? 'bg-brand-primary-700 text-[var(--color-brand-contrast)]'
+                    : `${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} hover:bg-brand-primary-700 hover:text-[var(--color-brand-contrast)]`
+                }`}
               >
                 <GroupUsersIcon
                   width={18}
                   height={18}
-                  className={`transition ${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} group-hover:text-[var(--color-brand-contrast)]`}
+                  className={`transition ${
+                    isAdminUsersActive
+                      ? 'text-[var(--color-brand-contrast)]'
+                      : `${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} group-hover:text-[var(--color-brand-contrast)]`
+                  }`}
                 />
-                {!collapsed && <span className="transition group-hover:text-[var(--color-brand-contrast)]">Users</span>}
+                {!collapsed && (
+                  <span className={`transition ${isAdminUsersActive ? 'text-[var(--color-brand-contrast)]' : 'group-hover:text-[var(--color-brand-contrast)]'}`}>
+                    Users
+                  </span>
+                )}
+              </Link>
+              <Link
+                href="/dashboard/readiness"
+                className={`group flex w-full items-center gap-3 px-5 py-2 transition ${
+                  collapsed ? 'justify-center' : ''
+                } ${
+                  isReadinessActive
+                    ? 'bg-brand-primary-700 text-[var(--color-brand-contrast)]'
+                    : `${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} hover:bg-brand-primary-700 hover:text-[var(--color-brand-contrast)]`
+                }`}
+              >
+                <Gauge
+                  size={18}
+                  className={`transition ${
+                    isReadinessActive
+                      ? 'text-[var(--color-brand-contrast)]'
+                      : `${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} group-hover:text-[var(--color-brand-contrast)]`
+                  }`}
+                />
+                {!collapsed && (
+                  <span className={`transition ${isReadinessActive ? 'text-[var(--color-brand-contrast)]' : 'group-hover:text-[var(--color-brand-contrast)]'}`}>
+                    Readiness
+                  </span>
+                )}
               </Link>
             </div>
           )}

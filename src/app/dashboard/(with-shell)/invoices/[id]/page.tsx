@@ -1,3 +1,5 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { PagedBody } from '@/components/lists/PagedBody';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import prisma from '@lib/prisma';
@@ -7,6 +9,10 @@ import { RefundInvoiceButton } from '../RefundInvoiceButton';
 import PayNowButton from './PayNowButton';
 import { InvoiceStatus } from '@prisma/client';
 import { ArrowUpRight } from 'lucide-react';
+import { generateUniqueShortCode } from '@/lib/shortcodes';
+import InvoicePaidDateEditor from '@/components/invoices/InvoicePaidDateEditor';
+import { getInvoiceDisplayTotals, getInvoiceLineDisplayAmount } from '@/lib/invoice-display';
+import { getLatestSettledPayment, getInvoiceStatusLabel } from '@/lib/invoice-status';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -34,7 +40,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
       client: true,
       items: true,
       payments: {
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       },
     },
   });
@@ -43,38 +49,16 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const totals = invoice.items.reduce(
-    (acc, item) => {
-      const quantity = Number(item.quantity) || 0;
-      const unitPrice = Number(item.unitPrice) || 0;
-      const rate = Number(item.taxRate) || 0;
-      const lineSubtotal = quantity * unitPrice;
-      const lineTax = lineSubtotal * (rate / 100);
+  if (invoice.status !== InvoiceStatus.VOID && !invoice.shortCode) {
+    const shortCode = await generateUniqueShortCode(prisma);
+    await prisma.invoice.update({
+      where: { id: invoice.id },
+      data: { shortCode },
+    });
+    invoice.shortCode = shortCode;
+  }
 
-      acc.subtotal += lineSubtotal;
-      acc.tax += lineTax;
-      acc.total += lineSubtotal + lineTax;
-
-      return acc;
-    },
-    { subtotal: 0, tax: 0, total: 0 }
-  );
-
-  const statusLabelMap: Record<InvoiceStatus, string> = {
-    DRAFT: 'Draft',
-    OPEN: 'Unpaid',
-    SENT: 'Sent',
-    PARTIALLY_PAID: 'Partially paid',
-    UNPAID: 'Unpaid',
-    VIEWED: 'Viewed',
-    SIGNED: 'Signed',
-    COMPLETED: 'Completed',
-    OVERDUE: 'Overdue',
-    PAID: 'Paid',
-    PARTIALLY_REFUNDED: 'Partially refunded',
-    REFUNDED: 'Refunded',
-    VOID: 'Voided',
-  };
+  const totals = getInvoiceDisplayTotals(invoice);
 
   const badgeClassMap: Record<InvoiceStatus, string> = {
     DRAFT: 'bg-gray-100 text-gray-800',
@@ -93,17 +77,9 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   };
 
   const isPaid = invoice.status === InvoiceStatus.PAID;
-  const statusLabel = statusLabelMap[invoice.status] ?? invoice.status;
+  const statusLabel = getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments);
   const statusBadgeClass = badgeClassMap[invoice.status] ?? 'bg-gray-100 text-gray-800';
 
-  const paidOnLabel =
-    invoice.status === 'PAID' && invoice.paidAt
-      ? new Date(invoice.paidAt).toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        })
-      : null;
   const amountDueValue = Math.max(
     0,
     (invoice.total ?? totals.total) - (invoice.amountPaid ?? 0),
@@ -128,9 +104,18 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-sm text-gray-500">
               <span>Invoice #{invoice.invoiceNumber}</span>
-              <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass}`}>
-                {statusLabel}
-              </span>
+              <div className="flex flex-col items-start gap-1">
+                <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass}`}>
+                  {statusLabel}
+                </span>
+                {isPaid && (
+                  <InvoicePaidDateEditor
+                    invoiceId={invoice.id}
+                    initialPaidAt={invoice.paidAt?.toISOString() ?? null}
+                    editable={getLatestSettledPayment(invoice.payments)?.provider === 'manual'}
+                  />
+                )}
+              </div>
               {!isPaid && (
                 <MarkInvoicePaidButton
                   invoiceId={invoice.id}
@@ -141,14 +126,13 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               )}
             </div>
             <h1 className="text-3xl font-semibold text-gray-900">Invoice Details</h1>
+            {invoice.title?.trim() ? (
+              <p className="text-base font-medium text-gray-700">{invoice.title.trim()}</p>
+            ) : null}
             <p className="text-sm text-gray-500">
               Issued on {issuedOn} - Due {dueOn}
             </p>
-            {paidOnLabel ? (
-              <p className="text-sm text-green-700">{paidOnLabel}</p>
-            ) : (
-              <p className="text-sm text-gray-500">Invoice not paid yet.</p>
-            )}
+            {!isPaid && <p className="text-sm text-gray-500">Invoice not paid yet.</p>}
             <div className="flex flex-wrap gap-3 pt-2">
               {canIssueRefund && <RefundInvoiceButton invoiceId={invoice.id} />}
             </div>
@@ -240,7 +224,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
         </div>
 
         <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-          <table className="min-w-full divide-y divide-gray-200">
+          <RecordTable columns={['Description','Qty','Unit Price','Tax %','Line Total']} className="w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
@@ -260,14 +244,12 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 bg-white">
+            <PagedBody className="divide-y divide-gray-200 bg-white">
               {invoice.items.map((item) => {
                 const quantity = Number(item.quantity) || 0;
                 const unitPrice = Number(item.unitPrice) || 0;
                 const rate = Number(item.taxRate) || 0;
-                const lineSubtotal = quantity * unitPrice;
-                const lineTax = lineSubtotal * (rate / 100);
-                const lineTotal = lineSubtotal + lineTax;
+                const lineTotal = getInvoiceLineDisplayAmount(item);
 
                 return (
                   <tr key={item.id} className="hover:bg-gray-50">
@@ -281,8 +263,8 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
+            </PagedBody>
+          </RecordTable>
         </div>
 
         {invoice.notes && (
@@ -299,7 +281,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <p className="text-gray-500">No payment attempts yet.</p>
             ) : (
               <div className="overflow-hidden rounded-lg border border-gray-100">
-                <table className="min-w-full divide-y divide-gray-200 text-left text-xs uppercase tracking-wider text-gray-500">
+                <RecordTable columns={['Date','Status','Amount','Paid at','Error']} className="w-full divide-y divide-gray-200 text-left text-xs uppercase tracking-wider text-gray-500">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-4 py-3">Date</th>
@@ -309,7 +291,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                       <th className="px-4 py-3">Error</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 bg-white text-xs text-gray-700">
+                  <PagedBody className="divide-y divide-gray-100 bg-white text-xs text-gray-700">
                     {paymentRecords.map((payment) => {
                       const createdAtLabel = new Date(payment.createdAt).toLocaleString('en-US', {
                         month: 'short',
@@ -337,8 +319,8 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                         </tr>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </PagedBody>
+                </RecordTable>
               </div>
             )}
           </div>

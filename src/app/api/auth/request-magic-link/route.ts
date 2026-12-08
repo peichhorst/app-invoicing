@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { sendMagicLoginEmail } from '@/lib/email';
 import crypto from 'crypto';
+import {allowAuthRequest} from '@/services/email-verification';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
 
     const normalizedEmail = email.toLowerCase().trim();
 
+    if(!await allowAuthRequest(request,'magic-email',normalizedEmail))return NextResponse.json({error:'Too many requests. Please try again later.'},{status:429});
     // Check if user exists
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -38,7 +40,7 @@ export async function POST(request: Request) {
     }
 
     // Generate secure token
-    const token = crypto.randomBytes(32).toString('hex');
+    const token = 'mail_' + crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
     // Create magic link record

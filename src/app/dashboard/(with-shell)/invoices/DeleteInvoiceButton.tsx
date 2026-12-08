@@ -16,15 +16,15 @@ export function DeleteInvoiceButton({ invoiceId }: Props) {
 
   const handleDelete = () => {
     startTransition(async () => {
-      const res = await fetch(`/api/invoices/${invoiceId}`, { method: 'DELETE' });
-      if (res.ok) {
-        const payload = (await res.json().catch(() => null)) as { action?: 'deleted' | 'voided' } | null;
-        if (payload?.action === 'voided') {
-          alert('Invoice was voided to preserve payment/reporting history.');
+      try {
+        const res = await fetch(`/api/invoices/${encodeURIComponent(invoiceId)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const payload = await res.json().catch(() => null);
+          throw new Error(payload?.error || 'Failed to delete invoice.');
         }
         router.refresh();
-      } else {
-        alert('Failed to delete invoice.');
+      } catch (error) {
+        alert(error instanceof Error ? error.message : 'Failed to delete invoice.');
       }
     });
   };
@@ -36,7 +36,7 @@ export function DeleteInvoiceButton({ invoiceId }: Props) {
         onClick={() => setShowConfirm(true)}
         disabled={isPending}
         className="inline-flex items-center justify-center rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer disabled:opacity-60"
-        title="Delete invoice"
+        title="Permanently delete invoice"
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
         <span className="sr-only">Delete</span>
@@ -45,9 +45,9 @@ export function DeleteInvoiceButton({ invoiceId }: Props) {
         isOpen={showConfirm}
         onClose={() => setShowConfirm(false)}
         onConfirm={handleDelete}
-        title="Delete or void invoice?"
-        message="Draft invoices with no payments are permanently deleted. All others are marked VOID to preserve payment/reporting history."
-        confirmText="Delete"
+        title="Permanently delete invoice?"
+        message="Permanently delete this invoice and its payment records? This cannot be undone and does not refund external payments. If this is the last invoice in a recurring series, its recurring schedule is also deleted."
+        confirmText="Permanently delete"
         cancelText="Cancel"
         align="center"
       />

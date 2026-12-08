@@ -12,12 +12,26 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === 'undefined') return 'light';
+const readStoredTheme = (): Theme => {
+  if (typeof window === 'undefined') return 'light';
+  try {
     const stored = window.localStorage.getItem('clientwave-theme');
     return stored === 'dark' || stored === 'light' ? stored : 'light';
-  });
+  } catch {
+    return 'light';
+  }
+};
+
+const persistTheme = (theme: Theme) => {
+  try {
+    window.localStorage.setItem('clientwave-theme', theme);
+  } catch {
+    // Some embedded/private browsers block storage access. Keep the page usable.
+  }
+};
+
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const [theme, setThemeState] = useState<Theme>(readStoredTheme);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -35,7 +49,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     applyTheme();
     requestAnimationFrame(applyTheme);
-    window.localStorage.setItem('clientwave-theme', theme);
+    persistTheme(theme);
   }, [theme]);
 
   const setTheme = (newTheme: Theme) => {

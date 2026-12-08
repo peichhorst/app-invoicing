@@ -1,3 +1,5 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { PagedBody } from '@/components/lists/PagedBody';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { MessageSquare, Pencil, PlusCircle, Receipt } from 'lucide-react';
@@ -475,7 +477,7 @@ export default async function ClientViewPage({ params }: PageProps) {
           </div>
           {invoiceRows.length ? (
             <div className="mt-4 overflow-hidden rounded-lg border border-gray-200">
-              <table className="w-full text-left text-sm">
+              <RecordTable columns={['Number', 'Date', 'Amount', 'Status', 'Actions']} className="w-full text-left text-sm">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
                   <tr>
                     <th className="px-4 py-3">Number</th>
@@ -485,7 +487,7 @@ export default async function ClientViewPage({ params }: PageProps) {
                     <th className="px-4 py-3">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200 bg-white">
+                <PagedBody className="divide-y divide-gray-200 bg-white">
                   {invoiceRows.map((invoice) => (
                     <tr key={invoice.id}>
                       <td className="px-4 py-3 font-semibold text-gray-900">
@@ -508,8 +510,8 @@ export default async function ClientViewPage({ params }: PageProps) {
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                </PagedBody>
+              </RecordTable>
             </div>
           ) : (
             <p className="mt-3 text-sm text-gray-500">No invoices yet — create one!</p>
@@ -528,7 +530,7 @@ export default async function ClientViewPage({ params }: PageProps) {
           </div>
           {proposalRows.length ? (
             <div className="mt-4 overflow-hidden rounded-lg border border-gray-200">
-              <table className="w-full text-left text-sm">
+              <RecordTable columns={['Title', 'Date', 'Amount', 'Status', 'Actions']} className="w-full text-left text-sm">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
                   <tr>
                     <th className="px-4 py-3">Title</th>
@@ -538,7 +540,7 @@ export default async function ClientViewPage({ params }: PageProps) {
                     <th className="px-4 py-3">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200 bg-white">
+                <PagedBody className="divide-y divide-gray-200 bg-white">
                   {proposalRows.map((proposal) => (
                     <tr key={proposal.id}>
                       <td className="px-4 py-3 font-semibold text-gray-900">{proposal.title}</td>
@@ -559,8 +561,8 @@ export default async function ClientViewPage({ params }: PageProps) {
                       </td>
                     </tr>
                   ))}
-                </tbody>
-              </table>
+                </PagedBody>
+              </RecordTable>
             </div>
           ) : (
             <p className="mt-3 text-sm text-gray-500">No proposals yet — create one!</p>

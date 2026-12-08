@@ -5,6 +5,7 @@ import { sendInvoiceEmail } from '@/lib/email';
 import { getCurrentUser } from '@/lib/auth';
 import { PaymentProvider, PaymentStatus, Prisma } from '@prisma/client';
 import { reconcileInvoiceStatus } from '@/lib/payments';
+import { parsePaidDate } from '@/lib/paid-date';
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -43,6 +44,8 @@ export async function POST(req: Request, { params }: RouteContext) {
         { status: 400 },
       );
     }
+    const paidAt = body.paidAt === undefined ? new Date() : parsePaidDate(body.paidAt);
+    if (!paidAt) return NextResponse.json({ error: 'Choose a valid paid date.' }, { status: 400 });
     const invoice = await prisma.invoice.findFirst({
       where: isOwnerOrAdmin
         ? { id, user: { companyId: companyId ?? undefined } }
@@ -51,7 +54,7 @@ export async function POST(req: Request, { params }: RouteContext) {
     });
     if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
     if (invoice.status === 'PAID') {
-      return NextResponse.json({ ok: true, status: 'PAID' });
+      return NextResponse.json({ ok: true, status: 'PAID', paidAt: invoice.paidAt?.toISOString() });
     }
 
     const clientId = invoice.clientId ?? invoice.client?.id;
@@ -59,67 +62,34 @@ export async function POST(req: Request, { params }: RouteContext) {
       return NextResponse.json({ error: 'Invoice missing client record' }, { status: 400 });
     }
 
-    const existingPayment = await prisma.payment.findFirst({
-      where: {
-        invoiceId: id,
-        provider: PaymentProvider.manual,
-        status: PaymentStatus.succeeded,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const existingPayment = await tx.payment.findFirst({
+        where: { invoiceId: id, provider: PaymentProvider.manual, status: PaymentStatus.succeeded },
+      });
+      const metadata = {
+        ...(existingPayment?.metadata && typeof existingPayment.metadata === 'object' && !Array.isArray(existingPayment.metadata) ? existingPayment.metadata : {}),
+        manualPaymentMethod: paymentMethodRaw,
+        manualPaymentMethodOther: paymentMethodRaw === 'other' ? otherPaymentMethodRaw : null,
+      };
+      if (!existingPayment) {
+        await tx.payment.create({ data: {
+          clientId, invoiceId: id, provider: PaymentProvider.manual, status: PaymentStatus.succeeded,
+          amount: new Prisma.Decimal(invoice.total ?? 0), currency: invoice.currency ?? 'USD', paidAt, metadata,
+        } });
+      } else {
+        await tx.payment.update({ where: { id: existingPayment.id }, data: { paidAt, metadata } });
+      }
+      const reconciled = await reconcileInvoiceStatus(id, tx, paidAt);
+      if (!reconciled) throw new Error('Invoice disappeared after update');
+      if (invoice.recurringParentId && reconciled.status === 'PAID') {
+        await tx.recurringInvoice.updateMany({
+          where: { id: invoice.recurringParentId, status: 'PENDING' },
+          data: { status: 'ACTIVE', firstPaidAt: paidAt },
+        });
+      }
+      return tx.invoice.findUnique({ where: { id }, include: { client: true, items: true, user: { include: { company: true } } } });
     });
-
-    if (!existingPayment) {
-      await prisma.payment.create({
-        data: {
-          clientId,
-          invoiceId: id,
-          provider: PaymentProvider.manual,
-          status: PaymentStatus.succeeded,
-          amount: new Prisma.Decimal(invoice.total ?? 0),
-          currency: invoice.currency ?? 'USD',
-          paidAt: new Date(),
-          metadata: {
-            manualPaymentMethod: paymentMethodRaw,
-            ...(paymentMethodRaw === 'other' ? { manualPaymentMethodOther: otherPaymentMethodRaw } : {}),
-          },
-        },
-      });
-    } else {
-      await prisma.payment.update({
-        where: { id: existingPayment.id },
-        data: {
-          metadata: {
-            ...(typeof existingPayment.metadata === 'object' && existingPayment.metadata ? existingPayment.metadata : {}),
-            manualPaymentMethod: paymentMethodRaw,
-            manualPaymentMethodOther: paymentMethodRaw === 'other' ? otherPaymentMethodRaw : null,
-          },
-        },
-      });
-    }
-
-    await reconcileInvoiceStatus(id);
-
-    const updated = await prisma.invoice.findUnique({
-      where: { id },
-      include: { client: true, items: true, user: { include: { company: true } } },
-    });
-
-    if (!updated) {
-      return NextResponse.json({ error: 'Invoice disappeared after update' }, { status: 500 });
-    }
-
-    // Auto-activate the recurring subscription if this is from a recurring invoice
-    if (invoice.recurringParentId) {
-      await prisma.recurringInvoice.updateMany({
-        where: {
-          id: invoice.recurringParentId,
-          status: 'PENDING',
-        },
-        data: {
-          status: 'ACTIVE',
-          firstPaidAt: new Date(),
-        },
-      });
-    }
+    if (!updated) return NextResponse.json({ error: 'Invoice disappeared after update' }, { status: 500 });
 
     const dueDays =
       updated.dueDate != null
@@ -148,7 +118,7 @@ export async function POST(req: Request, { params }: RouteContext) {
       });
     }, 0);
 
-    return NextResponse.json({ ok: true, status: 'PAID' });
+    return NextResponse.json({ ok: true, status: 'PAID', paidAt: updated.paidAt?.toISOString() });
   } catch (err) {
     console.error('Mark invoice paid failed', err);
     return NextResponse.json({ error: toErrorMessage(err) }, { status: 500 });

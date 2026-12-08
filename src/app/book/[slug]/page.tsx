@@ -75,6 +75,7 @@ async function loadAvailability(slug: string) {
     OR: [
       { id: normalizedSlug },
       { email: normalizedSlug },
+      { name: { equals: normalizedSlug, mode: 'insensitive' as const } },
       { name: { equals: nameCandidate, mode: 'insensitive' as const } },
     ],
   };
@@ -86,11 +87,11 @@ async function loadAvailability(slug: string) {
         ...baseWhere,
         availabilities: { some: { isActive: true } },
       },
-      select: { id: true, timezone: true },
+      select: { id: true, timezone: true, name: true, companyName: true, company: { select: { name: true } } },
     })) ??
     (await prisma.user.findFirst({
       where: baseWhere,
-      select: { id: true, timezone: true },
+      select: { id: true, timezone: true, name: true, companyName: true, company: { select: { name: true } } },
     }));
 
   if (!user) {
@@ -187,7 +188,8 @@ async function loadAvailability(slug: string) {
       return 0;
     });
 
-  return { availability, bookedSlots, hostTimezone: hostTimeZone, ownerId: user.id };
+  return { availability, bookedSlots, hostTimezone: hostTimeZone, ownerId: user.id,
+    displayName: user.company?.name || user.companyName || user.name, hostName: user.name };
 }
 
 export default async function BookingPage({ params }: { params: Promise<{ slug?: string }> }) {
@@ -214,7 +216,7 @@ export default async function BookingPage({ params }: { params: Promise<{ slug?:
     );
   }
 
-  const { availability: availabilityDataRaw, bookedSlots, hostTimezone, ownerId } = availabilityPayload;
+  const { availability: availabilityDataRaw, bookedSlots, hostTimezone, ownerId, displayName, hostName } = availabilityPayload;
   const availabilityData: Array<{
     dayOfWeek: number;
     startTime: string;
@@ -239,8 +241,9 @@ export default async function BookingPage({ params }: { params: Promise<{ slug?:
     <div className="min-h-screen bg-gradient-to-b from-white via-blue-50 to-white px-4 py-8">
       <div className="mx-auto max-w-5xl space-y-8">
         <div id="booking-request-header" className="space-y-2 text-center">
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-blue-600">Book a session</p>
-          <h1 className="text-3xl font-semibold text-zinc-900">Schedule Meeting</h1>
+          
+          <h1 className="text-3xl font-semibold text-zinc-900">{displayName ? `Book with ${displayName}` : 'Book a meeting'}</h1>
+          {hostName && hostName !== displayName && <p className="text-sm font-medium">Meeting with {hostName}</p>}
           <p className="text-sm text-zinc-600">
             Select date and time to request a meeting. 
           </p>

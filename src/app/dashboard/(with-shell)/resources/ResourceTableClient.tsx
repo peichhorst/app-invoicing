@@ -18,6 +18,8 @@ const isValidUrl = (value?: string | null): boolean => {
   return false;
 };
 
+import { PagedBody } from '@/components/lists/PagedBody';
+import { RecordTable } from '@/components/lists/RecordTable';
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Eye } from 'lucide-react';
@@ -172,7 +174,7 @@ export default function ResourceTableClient({
       )}
 
       <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white">
-        <table className="w-full table-auto text-sm">
+        <RecordTable columns={['Title','Resource','Added','Compliance']} optional={['Added']} className="w-full divide-y divide-zinc-200">
           <thead className="bg-zinc-50 text-xs uppercase tracking-[0.3em] text-zinc-500">
             <tr>
               <th className="px-4 py-3 text-left">Title</th>
@@ -181,7 +183,7 @@ export default function ResourceTableClient({
               <th className="px-4 py-3 text-left">Compliance</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100">
+          <PagedBody className="divide-y divide-zinc-100">
             {resources.map((resource) => {
               const href = normalizeUrl(resource.url);
               const allowedSet = getAllowedUserIds(resource);
@@ -280,8 +282,8 @@ export default function ResourceTableClient({
                 </td>
               </tr>
             )}
-          </tbody>
-        </table>
+          </PagedBody>
+        </RecordTable>
       </div>
 
       {showAckModal && selectedResource && (

@@ -16,5 +16,5 @@ export function resolveAppBaseUrl(options: ResolveAppBaseUrlOptions = {}) {
   const useProductionDefault =
     options.forceProductionDefault || process.env.NODE_ENV === 'production';
 
-  return useProductionDefault ? 'https://www.clientwave.app' : 'http://localhost:3000';
+  return useProductionDefault ? 'https://clientwave.app' : 'http://localhost:3000';
 }

@@ -9,12 +9,12 @@ import { parseProductList } from '@/lib/products';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ProductDetailPage({ params }: any) {
+export default async function ProductDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const user = await getCurrentUser();
   if (!user || !ADMIN_ROLES.has(user.role)) {
     redirect('/dashboard/products');
   }
-  const rawSlug = params?.slug;
+  const rawSlug = (await params).slug;
   if (!rawSlug) {
     notFound();
   }
@@ -52,6 +52,7 @@ export default async function ProductDetailPage({ params }: any) {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Link href={`/dashboard/products/${encodeURIComponent(product.slug)}/edit`} className="rounded-lg border border-brand-primary-200 px-3 py-2 text-sm font-semibold text-brand-primary-700">Edit product</Link>
           <span
             className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.3em] ${
               statusClasses[product.status] ?? 'bg-zinc-100 text-zinc-700'

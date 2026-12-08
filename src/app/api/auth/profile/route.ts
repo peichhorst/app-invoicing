@@ -12,6 +12,12 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const toBool = (value: unknown) => {
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') return value.toLowerCase() === 'true';
+    return false;
+  };
+
   const sanitizeLogoUrl = (value: unknown) => {
     if (!value || typeof value !== 'string') return null;
     const trimmed = value.trim();
@@ -76,16 +82,19 @@ export async function PUT(request: Request) {
       stripePublishableKey: body.stripePublishableKey?.trim() || null,
       venmoHandle: body.venmoHandle?.trim() || null,
       zelleHandle: body.zelleHandle?.trim() || null,
-      mailToAddressEnabled: body.mailToAddressEnabled === 'true',
+      mailToAddressEnabled: toBool(body.mailToAddressEnabled),
       mailToAddressTo: body.mailToAddressTo?.trim() || null,
-      enableVideo: body.enableVideo === 'true',
+      enableVideo:
+        body.enableVideo === undefined ? (user.enableVideo ?? false) : toBool(body.enableVideo),
       videoLink: body.videoLink?.trim() || null,
-      enablePhone: body.enablePhone === 'true',
+      enablePhone:
+        body.enablePhone === undefined ? (user.enablePhone ?? true) : toBool(body.enablePhone),
       phoneNumber: body.phoneNumber?.trim() || null,
-      enableInPerson: body.enableInPerson === 'true',
+      enableInPerson:
+        body.enableInPerson === undefined ? (user.enableInPerson ?? false) : toBool(body.enableInPerson),
       location: body.location?.trim() || null,
       trackdriveLeadToken: body.trackdriveLeadToken?.trim() || null,
-      trackdriveLeadEnabled: body.trackdriveLeadEnabled === 'true',
+      trackdriveLeadEnabled: toBool(body.trackdriveLeadEnabled),
       timezone: body.timezone?.trim() || DEFAULT_BUSINESS_TIME_ZONE,
     };
 
@@ -93,7 +102,7 @@ export async function PUT(request: Request) {
       data.password = await hashPassword(body.password);
     }
 
-    const setAsAdministrator = body.setAsAdministrator === 'true';
+    const setAsAdministrator = toBool(body.setAsAdministrator);
     if (setAsAdministrator) {
       if (user.role !== 'OWNER' && user.role !== 'SUPERADMIN') {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });

@@ -9,37 +9,11 @@ import TotalsSection from '@/components/invoicing/shared/TotalsSection';
 import PaymentTermsFooter from '@/components/invoicing/shared/PaymentTermsFooter';
 import SignatureBlock from '@/components/invoicing/SignatureBlock';
 import ProposalDetailsSection from '@/components/invoicing/ProposalDetailsSection';
-import { NewMessageForm } from '../../messaging/NewMessageForm';
+import { buildProposalPartyAddress, resolveProposalParty } from '@/lib/proposal-party';
 
 type ViewProposalPageProps = {
   params: Promise<{ id: string }>;
 };
-
-type ThreadMessage = {
-  id: string;
-  text: string;
-  sentAt: Date;
-  fromId: string;
-  from: { name?: string | null; email?: string | null } | null;
-  readBy: { id: string }[];
-  participants?: string[];
-};
-
-const formatThreadDate = (date: Date) =>
-  date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-
-const getMessagePreview = (text: string) => {
-  const firstLine = text.split('\n').find((line) => line.trim()) || '';
-  return firstLine.length > 100 ? `${firstLine.slice(0, 100)}...` : firstLine;
-};
-
-const getInitials = (value: string) =>
-  value
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('');
 
 export default async function ViewProposalPage({ params }: ViewProposalPageProps) {
   const resolvedParams = await params;
@@ -57,6 +31,7 @@ export default async function ViewProposalPage({ params }: ViewProposalPageProps
     },
     include: {
       client: true,
+      lead: true,
       user: {
         include: {
           company: true,
@@ -76,6 +51,7 @@ export default async function ViewProposalPage({ params }: ViewProposalPageProps
   const isSigned = proposal.status === 'SIGNED' || proposal.status === 'COMPLETED';
   const isCompleted = proposal.status === 'COMPLETED';
   const isContract = proposal.type === 'CONTRACT';
+  const proposalParty = resolveProposalParty(proposal);
   const displayStatus =
     isSigned && isContract
       ? 'Signed contract'
@@ -148,10 +124,10 @@ export default async function ViewProposalPage({ params }: ViewProposalPageProps
                 phone: proposal.user.phone || undefined,
               }}
               client={{
-                name: proposal.client.contactName || '',
-                companyName: proposal.client.companyName || undefined,
-                email: proposal.client.email || undefined,
-                address: undefined,
+                name: proposalParty.contactName || '',
+                companyName: proposalParty.companyName || undefined,
+                email: proposalParty.email || undefined,
+                address: buildProposalPartyAddress(proposalParty) || undefined,
               }}
               documentNumber={proposal.id.slice(0, 8).toUpperCase()}
               documentDate={proposal.createdAt}
@@ -195,7 +171,7 @@ export default async function ViewProposalPage({ params }: ViewProposalPageProps
             {/* Signature Block */}
             {isSigned && (
               <SignatureBlock
-                signedBy={proposal.client.contactName || proposal.client.companyName}
+                signedBy={proposalParty.displayName}
                 signedAt={proposal.signedAt}
                 signatureUrl={proposal.signatureUrl}
               />

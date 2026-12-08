@@ -1,0 +1,20 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
+const state=vi.hoisted(()=>({notify:vi.fn(),findFirst:vi.fn(),create:vi.fn(),send:vi.fn(),findUnique:vi.fn(),claim:vi.fn(),update:vi.fn(),sessions:vi.fn(),bucket:vi.fn()}));
+vi.mock('@/lib/email',()=>({sendVerificationEmail:state.send,notifySuperadminsOfConfirmation:state.notify}));
+vi.mock('@/lib/prisma',()=>({default:{user:{findFirst:state.findFirst},magicLink:{create:state.create},rateLimitBucket:{upsert:state.bucket},$transaction:async(fn:any)=>fn({user:{findFirst:state.findFirst,updateMany:state.update},magicLink:{findUnique:state.findUnique,updateMany:state.claim},session:{deleteMany:state.sessions}})}}));
+import {requestEmailVerification,confirmEmail,allowAuthRequest} from '@/services/email-verification';
+const token='user1.'+'a'.repeat(64);
+beforeEach(()=>{vi.clearAllMocks();state.findFirst.mockResolvedValue({id:'user1',email:'user@example.invalid',isConfirmed:false});state.findUnique.mockResolvedValue({id:'link',email:'user@example.invalid',used:false,expiresAt:new Date('2099-01-01')});state.claim.mockResolvedValue({count:1});state.update.mockResolvedValue({count:1});state.bucket.mockResolvedValue({count:1});});
+describe('email verification proof',()=>{
+ it('stores only a purpose-separated hash and mails the secret',async()=>{await requestEmailVerification('user@example.invalid');const data=state.create.mock.calls[0][0].data;const secret=state.send.mock.calls[0][1];expect(data.token).toBe('email-verify:'+createHash('sha256').update(secret).digest('hex'));expect(data.token).not.toContain(secret);expect(secret).toMatch(/^user1\.[a-f0-9]{64}$/);});
+ it('does not disclose or send mail for missing/confirmed accounts',async()=>{state.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({isConfirmed:true});await requestEmailVerification('missing@example.invalid');await requestEmailVerification('confirmed@example.invalid');expect(state.send).not.toHaveBeenCalled();});
+ it('confirms the original account and revokes preverification sessions',async()=>{expect(await confirmEmail(token)).toBe('user1');expect(state.update).toHaveBeenCalledWith({where:{id:'user1',email:'user@example.invalid'},data:{isConfirmed:true,inviteToken:null,inviteTokenExpires:null}});expect(state.sessions).toHaveBeenCalledWith({where:{userId:'user1'}});expect(state.notify).toHaveBeenCalledWith('user@example.invalid');});
+ it.each([{used:true},{expiresAt:new Date('2000-01-01')}])('rejects used or expired proof %o',async(extra)=>{state.findUnique.mockResolvedValue({id:'link',email:'user@example.invalid',expiresAt:new Date('2099-01-01'),...extra});expect(await confirmEmail(token)).toBeNull();expect(state.update).not.toHaveBeenCalled();});
+ it('rejects another request that already claimed the same proof',async()=>{state.claim.mockResolvedValue({count:0});expect(await confirmEmail(token)).toBeNull();expect(state.update).not.toHaveBeenCalled();});
+ it('rejects changed email/deleted original account',async()=>{state.findFirst.mockResolvedValue(null);expect(await confirmEmail(token)).toBeNull();expect(state.claim).not.toHaveBeenCalled();});
+ it('rejects malformed and login-purpose tokens',async()=>{expect(await confirmEmail('mail_'+'a'.repeat(64))).toBeNull();expect(await confirmEmail('bad')).toBeNull();expect(state.findUnique).not.toHaveBeenCalled();});
+ it('uses shared durable IP/email limits without storing raw identifiers',async()=>{expect(await allowAuthRequest(new Request('https://example.invalid',{headers:{'x-forwarded-for':'192.0.2.1'}}),'verification','user@example.invalid')).toBe(true);expect(JSON.stringify(state.bucket.mock.calls)).not.toContain('user@example.invalid');state.bucket.mockResolvedValue({count:31});expect(await allowAuthRequest(new Request('https://example.invalid'),'verification')).toBe(false);});
+});
+
+it('skips the admin alert for fresh proof of an already confirmed account',async()=>{state.update.mockResolvedValueOnce({count:0});expect(await confirmEmail(token)).toBe('user1');expect(state.notify).not.toHaveBeenCalled();});

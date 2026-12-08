@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SwitchBackButton } from './SwitchBackButton';
 import { useEffect, useRef, useState } from 'react';
 import { Menu, ChevronDown, User as UserIcon, Sun, Moon } from 'lucide-react';
 import { useMobileSidebar } from '@/components/MobileSidebarContext';
@@ -24,6 +25,7 @@ const getInitials = (name?: string | null) => {
 
 type AppHeaderProps = {
   user: {
+    switchBackEmail?: string | null;
     name?: string | null;
     email?: string | null;
     role?: string | null;
@@ -95,7 +97,7 @@ export default function AppHeader({ user, isOnboarding }: AppHeaderProps) {
       setUseCompanyLogo(Boolean(logoUser?.useHeaderLogo));
     }, 0);
     return () => clearTimeout(token);
-  }, [user?.useHeaderLogo]);
+  }, [logoUser?.useHeaderLogo]);
 
   const { open } = useMobileSidebar();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -117,6 +119,19 @@ export default function AppHeader({ user, isOnboarding }: AppHeaderProps) {
     window.addEventListener('mousedown', handle);
     return () => window.removeEventListener('mousedown', handle);
   }, [menuOpen]);
+
+
+
+  if (isOnboarding || pathname === '/onboarding' || pathname === '/dashboard/onboarding') {
+    return (
+      <header className="fixed inset-x-0 top-0 z-30 flex h-[85px] items-center justify-between border-b bg-[var(--background)] px-5">
+        <Logo className="cursor-default" textColor="var(--color-brand-primary-700)" />
+        <form action="/api/auth/logout" method="post">
+          <button type="submit" className="text-sm font-medium underline">Sign out</button>
+        </form>
+      </header>
+    );
+  }
 
   const hasName = Boolean(user?.name && user.name.trim().length > 0);
   const shouldUseInitials = hasName && !isOnboarding;
@@ -144,6 +159,8 @@ export default function AppHeader({ user, isOnboarding }: AppHeaderProps) {
     </div>
   );
 
+
+
   return (
     <header
       className={`fixed top-0 left-0 right-0 z-30 w-full px-2 sm:px-0 overflow-visible border-b ${
@@ -151,7 +168,7 @@ export default function AppHeader({ user, isOnboarding }: AppHeaderProps) {
       }`}
     >
         <div className="relative mx-auto flex h-[85px] max-w-none items-center justify-between px-0 sm:px-4 lg:px-4">
-        <Link href="/" className="group flex items-center gap-4">
+        <Link href={isAuthenticated ? '/dashboard' : '/'} className="group flex items-center gap-4">
           {useCompanyLogo && (tempLogoUrl || user?.companyLogoUrl) ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -254,6 +271,7 @@ export default function AppHeader({ user, isOnboarding }: AppHeaderProps) {
                         </Link>
                       );
                     })}
+                    <SwitchBackButton email={user?.switchBackEmail} className={dropdownButtonSecondary} />
                     {isAuthenticated && (
                       <button
                         type="button"

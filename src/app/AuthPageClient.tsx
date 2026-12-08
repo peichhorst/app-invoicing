@@ -43,6 +43,7 @@ async function readUserFacingAuthError(response: Response, context: AuthContext)
     return "Service is temporarily unavailable. Please try again.";
   }
 
+  if (/too many|at least 8 characters|valid email/i.test(message)) return message;
   return context === "register"
     ? "Registration failed. Please try again."
     : "Login failed. Please try again.";
@@ -81,7 +82,11 @@ export default function AuthPageClient() {
             return;
           }
           const data = await res.json();
-          const destination = data.registered ? "/dashboard/onboarding" : "/dashboard";
+          if (data.requiresEmailVerification) {
+            router.push("/verify-email?delivery=google");
+            return;
+          }
+          const destination = data.registered ? "/onboarding" : "/dashboard";
           router.push(destination);
           router.refresh();
         } catch {
@@ -105,8 +110,15 @@ export default function AuthPageClient() {
         body: JSON.stringify(payload),
       });
 
+      const data = await res.clone().json().catch(()=>null);
+      if (data?.requiresEmailVerification) {
+        const params = new URLSearchParams({ email: String(payload.email || "").trim() });
+        if (mode === "register") params.set("delivery", res.ok ? "sent" : "failed");
+        router.push(`/verify-email?${params}`);
+        return;
+      }
       if (res.ok) {
-        const destination = mode === "register" ? "/dashboard/onboarding" : "/dashboard";
+        const destination = mode === "register" ? "/onboarding" : "/dashboard";
         router.push(destination);
         router.refresh();
       } else {
@@ -123,7 +135,7 @@ export default function AuthPageClient() {
             <h1 className="text-3xl font-bold text-brand-primary-700">Login / Register</h1>
             <p className="text-sm text-zinc-600">Access Your ClientWave Workspace.</p>
             <p className="mx-auto max-w-xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
-              ClientWave is in early access. Core billing and client management are stable, but new features will continue to roll out.
+              ClientWave is in early access. Core billing and client management are stable, while some parts of the platform are still being finished.
             </p>
           </div>
           <DevDbHealthBanner />

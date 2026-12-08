@@ -1,10 +1,9 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 
 export default function ConfirmInvite() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get('token');
 
@@ -31,17 +30,14 @@ export default function ConfirmInvite() {
         } catch {
           // ignore broadcast errors
         }
-        router.refresh();
-        setTimeout(() => {
-          router.replace('/dashboard/onboarding?mode=invite');
-        }, 150);
+        window.location.replace('/onboarding');
       } else {
         alert('Invalid or expired link');
       }
     };
 
     confirm();
-  }, [token, router]);
+  }, [token]);
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4">

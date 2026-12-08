@@ -1,10 +1,23 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
+import { resolveInvoiceFeeChoice } from '@/lib/invoice-fees';
 import { getCurrentUser } from '@/lib/auth';
 import { sendInvoiceEmail } from '@/lib/email';
+import { ensureLeadClient } from '@/services/lead-conversion';
 
 type RouteContext = {
   params: Promise<{ id: string }>;
+};
+
+type ProposalLineItem = {
+  description?: string | null;
+  name?: string | null;
+  quantity?: number | string | null;
+  rate?: number | string | null;
+  unitPrice?: number | string | null;
+  amount?: number | string | null;
+  total?: number | string | null;
 };
 
 export async function POST(_req: Request, { params }: RouteContext) {
@@ -26,6 +39,7 @@ export async function POST(_req: Request, { params }: RouteContext) {
     },
     include: {
       client: true,
+      lead: true,
       user: { include: { company: true } },
     },
   });
@@ -52,8 +66,12 @@ export async function POST(_req: Request, { params }: RouteContext) {
   const invoiceNumber = nextNumber.toString();
 
   // Parse line items from proposal
-  const lineItems = Array.isArray(proposal.lineItems) ? proposal.lineItems : [];
-  const itemsForCreate = lineItems.map((item: any) => ({
+  const rawLineItems =
+    typeof proposal.lineItems === 'string'
+      ? JSON.parse(proposal.lineItems || '[]')
+      : proposal.lineItems;
+  const lineItems: ProposalLineItem[] = Array.isArray(rawLineItems) ? rawLineItems : [];
+  const itemsForCreate = lineItems.map((item) => ({
     name: item.description || item.name || 'Item',
     description: item.description || '',
     quantity: Number(item.quantity) || 1,
@@ -67,11 +85,21 @@ export async function POST(_req: Request, { params }: RouteContext) {
   dueDate.setDate(dueDate.getDate() + 30); // 30 day payment terms
 
   // Create invoice and update proposal in transaction
-  const result = await prisma.$transaction(async (tx: any) => {
+  const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    let resolvedClientId = proposal.clientId;
+    if (!resolvedClientId) {
+      if (!proposal.leadId) {
+        throw new Error('Proposal is not linked to a lead or client');
+      }
+      const convertedClient = await ensureLeadClient(tx, proposal.leadId);
+      resolvedClientId = convertedClient.id;
+    }
+
     const invoice = await tx.invoice.create({
       data: {
         userId: proposal.userId,
-        clientId: proposal.clientId,
+        stripeFeeResponsibility: resolveInvoiceFeeChoice('default', proposal.user?.company?.stripeFeeResponsibility),
+        clientId: resolvedClientId,
         invoiceNumber,
         title: proposal.title,
         issueDate: now,
@@ -101,6 +129,7 @@ export async function POST(_req: Request, { params }: RouteContext) {
         status: 'COMPLETED',
         completedAt: now,
         invoiceId: invoice.id,
+        clientId: resolvedClientId,
       },
     });
 

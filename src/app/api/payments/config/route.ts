@@ -1,9 +1,11 @@
+import { asInvoiceFeeMode } from '@/lib/invoice-fees';
 // src/app/api/payments/config/route.ts
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { stripe } from '@/lib/stripe';
 import { buildStripeFeeBreakdown, isTruthyFlag } from '@/lib/payments/stripe-fees';
+import { getInvoiceDisplayTotals } from '@/lib/invoice-display';
 
 const SUBSCRIPTION_PRICE_CENTS = Number(process.env.PRO_SUBSCRIPTION_PRICE_CENTS ?? 999);
 const SUBSCRIPTION_PRICE_ID = process.env.PRO_SUBSCRIPTION_PRICE_ID || null;
@@ -19,6 +21,7 @@ export async function GET(request: Request) {
   let targetUser = null as any;
   let amountCents: number | null = null;
   let invoiceStatus: string | null = null;
+  let appointmentCheckout = false;
   let paidAt: string | null = null;
   let customerEmail: string | null = null;
   let customerAddress: {
@@ -29,6 +32,7 @@ export async function GET(request: Request) {
     postalCode?: string | null;
     country?: string | null;
   } | null = null;
+  let invoiceStripeFeeResponsibility: 'business_absorbs' | 'client_pays' | null = null;
   let resolvedCompany: {
     stripePublishableKey?: string | null;
     stripeAccountId?: string | null;
@@ -52,8 +56,19 @@ export async function GET(request: Request) {
           userId: true,
           total: true,
           status: true,
+          paidAt: true,
           updatedAt: true,
           shortCode: true,
+          recurringParentId: true,
+          stripeFeeResponsibility: true,
+          items: {
+            select: {
+              quantity: true,
+              unitPrice: true,
+              taxRate: true,
+              total: true,
+            },
+          },
           client: {
             select: {
               email: true,
@@ -68,13 +83,33 @@ export async function GET(request: Request) {
         },
       });
       if (invoice) {
+        const appointment = await prisma.booking?.findUnique?.({ where: { invoiceId }, select: { status: true, paymentExpiresAt: true } });
+        if (appointment) {
+          appointmentCheckout = true;
+          if (invoice.status !== 'PAID' && (appointment.status !== 'PAYMENT_PENDING' || !appointment.paymentExpiresAt || appointment.paymentExpiresAt <= new Date())) return NextResponse.json({ error: 'This appointment reservation expired. Please choose a new appointment time.' }, { status: 409 });
+        }
+
         if (sellerId && invoice.userId !== sellerId) {
           return NextResponse.json({ error: 'Invoice does not belong to seller' }, { status: 400 });
         }
+        invoiceStripeFeeResponsibility = asInvoiceFeeMode(invoice.stripeFeeResponsibility);
+        if (invoice.recurringParentId && !invoiceStripeFeeResponsibility) {
+          const recurringParent = await prisma.recurringInvoice.findUnique({
+            where: { id: invoice.recurringParentId },
+            select: { stripeFeeResponsibility: true },
+          });
+          invoiceStripeFeeResponsibility =
+            recurringParent?.stripeFeeResponsibility === 'client_pays' ? 'client_pays' : 'business_absorbs';
+        }
+
         targetUser = await prisma.user.findUnique({ where: { id: invoice.userId } });
-        amountCents = Math.max(1, Math.round((invoice.total || 0) * 100));
+        const invoiceTotals = getInvoiceDisplayTotals(invoice);
+        amountCents = Math.max(1, Math.round(invoiceTotals.total * 100));
         invoiceStatus = invoice.status;
-        paidAt = invoice.status === 'PAID' ? invoice.updatedAt.toISOString() : null;
+        paidAt =
+          invoice.status === 'PAID'
+            ? (invoice.paidAt ?? invoice.updatedAt).toISOString()
+            : null;
         customerEmail = invoice.client?.email || null;
         customerAddress = invoice.client
           ? {
@@ -126,10 +161,15 @@ export async function GET(request: Request) {
       companyAllowCard = resolvedCompany?.stripePaymentMethodCard !== false;
       companyAllowAch = Boolean(resolvedCompany?.stripePaymentMethodAch);
     }
+    if (appointmentCheckout) companyAllowAch = false;
+    const effectiveFeeResponsibility =
+      invoiceStripeFeeResponsibility ?? companyStripeFeeResponsibility;
     const applyStripeFee =
-      applyStripeFeeParam === null
-        ? companyStripeFeeResponsibility === 'client_pays'
-        : isTruthyFlag(applyStripeFeeParam);
+      invoiceId != null
+        ? effectiveFeeResponsibility === 'client_pays'
+        : applyStripeFeeParam === null
+          ? companyStripeFeeResponsibility === 'client_pays'
+          : isTruthyFlag(applyStripeFeeParam);
     const userEmail = targetUser?.email ?? null;
     const userCompanyAddress = targetUser?.company
       ? {
@@ -195,7 +235,7 @@ export async function GET(request: Request) {
         baseAmountCents: amountCents == null ? null : stripeFeeBreakdown.baseAmountCents,
         stripeFeeCents: amountCents == null ? 0 : stripeFeeBreakdown.stripeFeeCents,
         applyStripeFee: stripeFeeBreakdown.applyStripeFee,
-        stripeFeeResponsibility: companyStripeFeeResponsibility,
+        stripeFeeResponsibility: effectiveFeeResponsibility,
         invoiceStatus,
         paidAt,
         customerEmail,

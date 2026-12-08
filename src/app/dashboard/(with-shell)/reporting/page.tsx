@@ -58,7 +58,7 @@ export default async function ReportingPage() {
   const initialFilters: ReportingFilters = {
     year: today.getFullYear(),
     month: today.getMonth() + 1,
-    status: 'PAID',
+    status: 'ALL',
     period: 'yearly',
   };
 
@@ -248,6 +248,7 @@ export default async function ReportingPage() {
       )}
 
 
+      <Link href="/dashboard/scheduling/booking-pages?tab=appointments" className="inline-flex rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800">View appointment & team reporting</Link>
       <ReportingDashboardClient
         initialFilters={initialFilters}
         initialSummary={initialSummary}

@@ -107,7 +107,7 @@ export default function TermsOfServicePage() {
               </p>
               <p className="mt-2 text-gray-700">
                 <strong>Email:</strong> legal@clientwave.app<br />
-                <strong>Website:</strong> https://www.clientwave.app
+                <strong>Website:</strong> https://clientwave.app
               </p>
             </section>
           </div>

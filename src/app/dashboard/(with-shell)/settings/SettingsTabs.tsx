@@ -4,7 +4,7 @@ import { ProfileForm } from '../profile/ProfileForm';
 import CompanySettings from '../profile/CompanySettings';
 import { SchedulingForm } from '../scheduling/SchedulingForm';
 import { getEmbedSnippet } from '@/components/EmbedSnippet';
-import { GoogleCalendarConnect } from '@/components/GoogleCalendarConnect';
+import IntegrationsPanel from './IntegrationsPanel';
 import type { StripeWebhookMode, StripeWebhookStatus } from '@prisma/client';
 
 import type { AvailabilityEntry } from '../scheduling/actions';
@@ -41,19 +41,6 @@ export default function SettingsTabs({
   const isSuperAdmin = user?.role === 'SUPERADMIN' || user?.isSuperAdmin === true;
   const canShowBusinessTab =
     Boolean(company) && (user.role === 'OWNER' || user.role === 'ADMIN' || isSuperAdmin);
-  const getInitialTabIndex = () => {
-    if (normalizedInitialTabLabel === 'business' && canShowBusinessTab) {
-      return 1;
-    }
-    if (normalizedInitialTabLabel === 'availability') {
-      return canShowBusinessTab ? 2 : 1;
-    }
-    return 0;
-  };
-  const [tab, setTab] = useState(getInitialTabIndex);
-  useEffect(() => {
-    setTab(getInitialTabIndex());
-  }, [normalizedInitialTabLabel, canShowBusinessTab]);
   const tabs = [
     { label: 'Profile', content: (
       <>
@@ -88,7 +75,7 @@ export default function SettingsTabs({
           allowSetAsAdministrator={Boolean(user.role)}
           initialRole={user.role ?? null}
           shouldShowManualStripeWebhookWarning={shouldShowManualStripeWebhookWarning}
-        />
+          />
       </>
     ) },
     ...(canShowBusinessTab ? [{ label: 'Business', content: (
@@ -110,6 +97,7 @@ export default function SettingsTabs({
             initialZelleHandle={company.zelleHandle ?? null}
             initialMailToAddressEnabled={company.mailToAddressEnabled ?? null}
             initialMailToAddressTo={company.mailToAddressTo ?? null}
+            initialCustomPaymentInstructions={company.customPaymentInstructions ?? null}
             initialTrackdriveToken={company.trackdriveLeadToken ?? null}
             initialTrackdriveEnabled={company.trackdriveLeadEnabled ?? null}
             initialAddress={{
@@ -135,19 +123,23 @@ export default function SettingsTabs({
           />
       </>
     ) }] : []),
-    { label: 'Availability', content: (
+    { label: 'Integrations', content: (
+      <IntegrationsPanel
+        userId={user.id}
+        googleCalendarConnected={user.googleCalendarConnected ?? false}
+        googleCalendarEmail={user.googleCalendarEmail}
+        initialOutboundEmailProvider={user.outboundEmailProvider ?? 'clientwave'}
+      />
+    ) },
+    { label: 'Scheduling', content: (
       <>
-        <div className="mb-8">
-          <GoogleCalendarConnect
-            initialConnected={user.googleCalendarConnected ?? false}
-            initialEmail={user.googleCalendarEmail}
-            userId={user.id}
-          />
-        </div>
         <SchedulingForm
           availability={availability}
           bookingLink={bookingLink}
-          heading="Availability"
+          heading="Scheduling"
+          compactInnerSectionHeadings
+          disableOuterShadow
+          autoSaveMeetingDuration
           initialMeetingTypes={{
             enablePhone: user.enablePhone ?? false,
             enableVideo: user.enableVideo ?? false,
@@ -162,6 +154,7 @@ export default function SettingsTabs({
                     ...(user.enableVideo ? ['video'] : []),
                     ...(user.enableInPerson ? ['inperson'] : []),
                   ],
+                  timeZone: user.timezone ?? null,
                 })
               : null}
           onSubmit={async () => Promise.resolve()}
@@ -169,10 +162,23 @@ export default function SettingsTabs({
       </>
     ) },
   ];
-
+  const resolveRequestedTabLabel = () => {
+    if (!normalizedInitialTabLabel) return 'profile';
+    if (normalizedInitialTabLabel === 'availability') return 'scheduling';
+    return normalizedInitialTabLabel;
+  };
+  const getInitialTabIndex = () => {
+    const requestedTabLabel = resolveRequestedTabLabel();
+    const matchIndex = tabs.findIndex((tabEntry) => tabEntry.label.toLowerCase() === requestedTabLabel);
+    return matchIndex >= 0 ? matchIndex : 0;
+  };
+  const [tab, setTab] = useState(getInitialTabIndex);
+  useEffect(() => {
+    setTab(getInitialTabIndex());
+  }, [normalizedInitialTabLabel, canShowBusinessTab]);
   return (
     <div>
-      <div className="grid gap-3 mb-4 md:grid-cols-3">
+      <div className={`mb-4 grid gap-3 ${canShowBusinessTab ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
         {tabs.map((t, i) => (
           <button
             key={t.label}
@@ -188,7 +194,7 @@ export default function SettingsTabs({
           </button>
         ))}
       </div>
-      <div className="rounded-3xl border border-brand-primary-100 bg-white/80 p-6 shadow-sm">
+      <div>
         {tabs[tab].content}
       </div>
     </div>

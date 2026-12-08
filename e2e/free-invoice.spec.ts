@@ -1,0 +1,72 @@
+import { test, expect } from '@playwright/test';
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+test('anonymous visitor previews and downloads a PDF without posting invoice details', async ({ page }) => {
+  test.setTimeout(90_000);
+  const posts: string[] = [];
+  page.on('request', request => { if (request.method() === 'POST') posts.push(request.url()); });
+  await page.goto('/free-invoice-generator');
+  await expect(page.getByRole('heading', { name: 'Free invoice generator', exact: true })).toBeVisible();
+  await page.getByLabel('Business or personal name *', { exact: true }).fill('Sample Studio');
+  await page.getByLabel('Client name *', { exact: true }).fill('Sample Client');
+  const senderAddress = page.getByRole('group', { name: 'Business address', exact: true });
+  const clientAddress = page.getByRole('group', { name: 'Client address', exact: true });
+  await senderAddress.getByLabel('Street address', { exact: true }).fill('123 Example Street');
+  await senderAddress.getByLabel('City', { exact: true }).fill('Springfield');
+  await senderAddress.getByLabel('State / Province', { exact: true }).fill('Illinois');
+  await senderAddress.getByLabel('ZIP / Postal code', { exact: true }).fill('62701');
+  await clientAddress.getByLabel('Street address', { exact: true }).fill('456 Client Avenue');
+  await clientAddress.getByLabel('Country', { exact: true }).fill('Canada');
+  await clientAddress.getByLabel('City', { exact: true }).fill('Toronto');
+  await clientAddress.getByLabel('State / Province', { exact: true }).fill('Ontario');
+  await clientAddress.getByLabel('ZIP / Postal code', { exact: true }).fill('M5V 2T6');
+
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Check your invoice' })).toContainText('Add at least one line item');
+  await page.getByRole('button', { name: 'Add line item', exact: true }).click();
+  await page.getByLabel('Description 1', { exact: true }).fill('Website design');
+  await page.getByLabel('Quantity 1', { exact: true }).fill('2');
+  await page.getByLabel('Rate 1', { exact: true }).fill('125');
+  await page.getByLabel('Tax 1', { exact: true }).fill('8.25');
+  const preview = page.getByRole('region', { name: 'Invoice preview', exact: true });
+  await expect(preview).toContainText('$270.63');
+  await expect(preview).toContainText('Springfield, Illinois 62701');
+  await expect(preview).toContainText('Toronto, Ontario M5V 2T6');
+  const custom = page.getByRole('checkbox', { name: 'Custom payment instructions', exact: true });
+  await expect(custom).not.toBeChecked();
+  await expect(page.getByLabel('Payment instructions', { exact: true })).toHaveCount(0);
+  await custom.check();
+  await page.getByLabel('Payment instructions', { exact: true }).fill('Pay by transfer using the invoice number.');
+  await expect(preview).toContainText('Pay by transfer using the invoice number.');
+  await custom.uncheck();
+  await expect(page.getByLabel('Payment instructions', { exact: true })).toHaveCount(0);
+  await expect(preview).not.toContainText('Pay by transfer using the invoice number.');
+  await custom.check();
+  await expect(page.getByLabel('Payment instructions', { exact: true })).toHaveValue('Pay by transfer using the invoice number.');
+  await page.getByRole('checkbox', { name: 'Venmo', exact: true }).check();
+  await page.getByLabel('Venmo handle', { exact: true }).fill('@sample-studio');
+  await page.getByRole('checkbox', { name: 'Zelle', exact: true }).check();
+  await page.getByLabel('Zelle email or phone number', { exact: true }).fill('billing@example.invalid');
+  await page.getByRole('checkbox', { name: 'Check', exact: true }).check();
+  await page.getByLabel('Check payee', { exact: true }).fill('Sample Studio LLC');
+  await expect(preview).toContainText('@sample-studio');
+  await expect(preview).toContainText('billing@example.invalid');
+  await expect(preview).toContainText('Make checks payable to Sample Studio LLC.');
+
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect.poll(() => preview.locator('table').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const promise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  const download = await promise;
+  expect(download.suggestedFilename()).toMatch(/^invoice-.*\.pdf$/);
+  expect(await download.failure()).toBeNull();
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+  expect(Buffer.concat(chunks).subarray(0, 5).toString()).toBe('%PDF-');
+  expect(posts).toEqual([]);
+  await page.reload();
+  await expect(page.getByLabel('Client name *', { exact: true })).toHaveValue('');
+});

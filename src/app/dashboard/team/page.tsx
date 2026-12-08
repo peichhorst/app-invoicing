@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import prisma from '@lib/prisma';
+import { canImpersonate } from '@/lib/impersonation-access';
 import { getCurrentUser } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import InviteUserForm from '@/app/dashboard/admin/users/InviteUserForm';
@@ -97,7 +98,7 @@ export default async function DashboardTeamPage() {
           ) : (
             <InviteUserForm />
           )}
-          <TeamTableWithAutoRefresh members={teamMembers} />
+          <TeamTableWithAutoRefresh members={teamMembers} switchableIds={user.switchBackEmail ? [] : teamMembers.filter(member => canImpersonate(user, { ...member, companyId })).map(member => member.id)} />
         </div>
       </div>
     </main>

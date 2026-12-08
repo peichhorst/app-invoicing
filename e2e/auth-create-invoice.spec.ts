@@ -3,10 +3,10 @@ import { expect, test } from '@playwright/test';
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 
-test.describe('Auth + Invoicing', () => {
+test.describe('Auth + Invoicing @regression', () => {
   test.skip(!email || !password, 'Set E2E_EMAIL and E2E_PASSWORD to run this test.');
 
-  test('user can log in and create/send an invoice', async ({ page }) => {
+  test('user can log in and create/send an invoice @regression', async ({ page }) => {
     await page.goto('/login');
 
     await page.getByRole('button', { name: /^Login$/ }).click();
@@ -44,7 +44,7 @@ test.describe('Auth + Invoicing', () => {
     await page.locator('input[name="items.0.unitPrice"]').fill('100');
     await page.locator('input[name="items.0.quantity"]').fill('1');
 
-    await page.getByRole('button', { name: /Save & Send/i }).click();
+    await page.getByRole('button', { name: /Send Invoice/i }).click();
 
     await expect(page).toHaveURL(/\/dashboard\/invoices/);
     await expect(page.getByText(/Invoices/i).first()).toBeVisible();

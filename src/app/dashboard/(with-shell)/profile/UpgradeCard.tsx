@@ -60,9 +60,11 @@ export function UpgradeCard({ currentPlan, upgradeStatus, sessionId }: UpgradeCa
 
   const planLabel =
     currentPlan.planTier === 'PRO_TRIAL'
-      ? currentPlan.isInGracePeriod
-        ? 'Pro Trial (Grace)'
-        : 'Pro Trial'
+      ? currentPlan.effectiveTier !== 'PRO'
+        ? 'Pro Trial expired'
+        : currentPlan.isInGracePeriod
+          ? 'Pro Trial (Grace)'
+          : 'Pro Trial'
       : currentPlan.planTier === 'PRO'
         ? 'Pro'
         : 'Free';
@@ -71,6 +73,7 @@ export function UpgradeCard({ currentPlan, upgradeStatus, sessionId }: UpgradeCa
       ? Math.max(0, Math.ceil((currentPlan.trialEndsAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
       : null;
   const isPro = currentPlan.planTier === 'PRO';
+  const isAdminGranted = currentPlan.subscriptionStatus === 'admin_granted';
   const displayedCancelAtDate =
     localCancelAt ? new Date(localCancelAt) : currentPlan.subscriptionCancelAt ?? null;
   const hasCancellation = displayedCancelAtDate !== null;
@@ -146,6 +149,10 @@ export function UpgradeCard({ currentPlan, upgradeStatus, sessionId }: UpgradeCa
                 Upgrade Plan
               </button>
             </>
+          ) : isAdminGranted ? (
+            <p className="text-sm text-[var(--color-brand-contrast)] opacity-80">
+              Managed by a ClientWave administrator
+            </p>
           ) : (
             <button
               type="button"

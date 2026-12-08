@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { paidDateInputValue, paidDateInputToIso } from '@/lib/paid-date';
 
 type MarkInvoicePaidButtonProps = {
   invoiceId: string;
@@ -23,6 +24,7 @@ export function MarkInvoicePaidButton({
   const [isOpen, setIsOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<string>('');
   const [otherPaymentMethod, setOtherPaymentMethod] = useState('');
+  const [paidDate, setPaidDate] = useState(() => paidDateInputValue(new Date().toISOString()));
 
   const handleSubmit = async () => {
     if (loading) return;
@@ -44,6 +46,7 @@ export function MarkInvoicePaidButton({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           paymentMethod,
+          paidAt: paidDateInputToIso(paidDate),
           otherPaymentMethod: paymentMethod === 'other' ? otherPaymentMethod.trim() : undefined,
         }),
       });
@@ -100,6 +103,7 @@ export function MarkInvoicePaidButton({
           type="button"
           onClick={() => {
             setError(null);
+            setPaidDate(paidDateInputValue(new Date().toISOString()));
             setIsOpen(true);
           }}
           className={`inline-flex items-center gap-2 justify-center rounded-lg px-4 py-2 text-sm font-semibold text-white shadow-sm transition ${
@@ -119,6 +123,7 @@ export function MarkInvoicePaidButton({
           type="button"
           onClick={() => {
             setError(null);
+            setPaidDate(paidDateInputValue(new Date().toISOString()));
             setIsOpen(true);
           }}
           className={`inline-flex items-center justify-center rounded-md border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
@@ -162,6 +167,10 @@ export function MarkInvoicePaidButton({
                 <option value="other">Other</option>
               </select>
             </label>
+            <label className="flex flex-col items-start text-left text-xs text-zinc-500">
+              <span className="mb-1">Paid date</span>
+              <input type="date" value={paidDate} required disabled={loading} onChange={(event) => setPaidDate(event.target.value)} className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-700" />
+            </label>
             {paymentMethod === 'other' && (
               <label className="flex flex-col items-start text-left text-xs text-zinc-500">
                 <span className="mb-1">Other method</span>
@@ -178,7 +187,7 @@ export function MarkInvoicePaidButton({
               <button
                 type="button"
                 onClick={handleSubmit}
-                disabled={loading}
+                disabled={loading || !paidDate}
                 className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition ${
                   loading
                     ? 'cursor-wait bg-brand-primary-600 opacity-70'

@@ -51,6 +51,7 @@ export type PreviewPaymentMethods = {
   venmoQrUrl?: string;
   contactEmail?: string;
   contactPhone?: string;
+  customInstructions?: string;
 };
 
 export interface DocumentPreviewProps {
@@ -71,6 +72,8 @@ export interface DocumentPreviewProps {
   proposalDescription?: string;
   paymentMethods?: PreviewPaymentMethods;
   showPoweredByClientWave?: boolean;
+  manualPaymentInstructions?: string;
+  previewBadgeTone?: 'default' | 'dark';
 }
 
 export default function DocumentPreview({
@@ -92,6 +95,8 @@ export default function DocumentPreview({
   proposalDescription,
   paymentMethods,
   showPoweredByClientWave = false,
+  manualPaymentInstructions,
+  previewBadgeTone = 'default',
 }: DocumentPreviewProps) {
   const hasContent =
     company || client || lineItems.length > 0 || totals.total > 0 || !!paymentTerms || !!notes;
@@ -99,12 +104,13 @@ export default function DocumentPreview({
     (item) => item.description?.trim() || item.rate > 0 || item.amount > 0
   );
   const hasDocumentMeta =
-    Boolean(proposalTitle?.trim()) ||
+    Boolean(type !== 'invoice' && proposalTitle?.trim()) ||
     Boolean(type === 'proposal' && proposalDescription?.trim()) ||
     Boolean(type === 'proposal' && notes?.trim()) ||
     Boolean(type !== 'invoice' && paymentTerms?.trim()) ||
     Boolean(type !== 'invoice' && recurringPaymentTerms?.trim());
 
+  const customInstructions = manualPaymentInstructions ?? paymentMethods?.customInstructions;
   const hasPaymentMethods =
     Boolean(paymentMethods?.payOnlineEnabled) ||
     Boolean(paymentMethods?.checkEnabled && paymentMethods?.checkToLines?.some((line) => line.trim().length > 0)) ||
@@ -125,7 +131,7 @@ export default function DocumentPreview({
     <div className="w-full">
       {type === 'invoice' && (
         <div className="mb-2 flex items-center gap-2">
-          <span className="rounded-full border border-[var(--color-brand-logo-text)] bg-zinc-100 px-2 py-0.5 text-[0.65rem] font-semibold uppercase text-[var(--color-brand-logo-text)]">
+          <span className={`rounded-full border px-2 py-0.5 text-[0.65rem] font-semibold uppercase ${previewBadgeTone === 'dark' ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-[var(--color-brand-logo-text)] bg-zinc-100 text-[var(--color-brand-logo-text)]'}`}>
             Invoice Preview
           </span>
         </div>
@@ -146,6 +152,7 @@ export default function DocumentPreview({
                 }
                 client={client}
                 documentNumber={documentNumber}
+                documentTitle={type === 'invoice' ? proposalTitle : undefined}
                 documentType={type}
                 documentDate={type === 'contract' ? new Date() : issueDate}
                 startDate={type === 'contract' ? startDate : undefined}
@@ -155,7 +162,7 @@ export default function DocumentPreview({
 
               {hasDocumentMeta && (
                 <div className="space-y-2">
-                  {proposalTitle && (
+                  {type !== 'invoice' && proposalTitle && (
                     <div>
                       {proposalTitle}
                     </div>
@@ -233,6 +240,7 @@ export default function DocumentPreview({
                   <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-700">
                     Payment Methods
                   </h3>
+                  {customInstructions?.trim() && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-zinc-700">{customInstructions}</p>}
                   {(showVenmoCard || showZelleCard || showCheckCard) && (
                     <div className="mt-3 grid gap-3 md:grid-cols-3">
                       {showVenmoCard && (
@@ -260,7 +268,8 @@ export default function DocumentPreview({
                         <div className="rounded-lg border border-zinc-200 bg-white p-3">
                           <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Check</p>
                           <div className="mt-2 space-y-1 text-sm text-zinc-700">
-                            {checkToLines.map((line) => (
+                            <p>Make checks payable to {checkToLines[0]}.</p>
+                            {checkToLines.slice(1).map((line) => (
                               <p key={line}>{line}</p>
                             ))}
                           </div>
@@ -291,7 +300,7 @@ export default function DocumentPreview({
                     </div>
                   )}
 
-                  {!hasPaymentMethods && (
+                  {!hasPaymentMethods && !customInstructions?.trim() && (
                     <p className="mt-3 text-sm text-zinc-600">{noMethodsMessage}</p>
                   )}
                 </div>

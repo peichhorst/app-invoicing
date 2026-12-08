@@ -1,0 +1,1 @@
+ALTER TYPE "SearchOpportunityStatus" ADD VALUE IF NOT EXISTS 'REPLIED';

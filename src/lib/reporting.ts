@@ -3,15 +3,20 @@ import prisma from './prisma';
 // Define Prisma-like types locally
 type PrismaQueryRaw = any;
 
-// Define InvoiceStatus enum locally since @prisma/client may not be available in mock setup
-enum InvoiceStatus {
-  DRAFT = 'DRAFT',
-  SENT = 'SENT',
-  VIEWED = 'VIEWED',
-  OVERDUE = 'OVERDUE',
-  PAID = 'PAID',
-  CANCELLED = 'CANCELLED',
-}
+const PAID_STATUSES = ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'] as const;
+const UNPAID_STATUSES = [
+  'OPEN',
+  'SENT',
+  'VIEWED',
+  'SIGNED',
+  'COMPLETED',
+  'UNPAID',
+  'PARTIALLY_PAID',
+  'OVERDUE',
+] as const;
+const REPORTABLE_STATUSES = [...PAID_STATUSES, ...UNPAID_STATUSES] as const;
+
+type UiInvoiceStatus = 'ALL' | 'UNPAID' | 'PAID';
 
 export type ReportingFilters = {
   year: number;
@@ -84,6 +89,47 @@ export type ClientTotal = {
   total: number;
 };
 
+const normalizeUiStatus = (value?: string | null): UiInvoiceStatus => {
+  if (!value) return 'ALL';
+  const normalized = value.toUpperCase();
+  if (normalized === 'PAID') return 'PAID';
+  if (normalized === 'UNPAID') return 'UNPAID';
+  return 'ALL';
+};
+
+const buildStatusWhere = (status: UiInvoiceStatus) => {
+  if (status === 'PAID') return { status: { in: [...PAID_STATUSES] } };
+  if (status === 'UNPAID') return { status: { in: [...UNPAID_STATUSES] } };
+  return { status: { in: [...REPORTABLE_STATUSES] } };
+};
+
+const buildPeriodWhere = (status: UiInvoiceStatus, start: Date, end: Date) => {
+  if (status === 'PAID') {
+    return {
+      ...buildStatusWhere('PAID'),
+      paidAt: { gte: start, lt: end },
+    };
+  }
+  if (status === 'UNPAID') {
+    return {
+      ...buildStatusWhere('UNPAID'),
+      issueDate: { gte: start, lt: end },
+    };
+  }
+  return {
+    OR: [
+      {
+        status: { in: [...PAID_STATUSES] },
+        paidAt: { gte: start, lt: end },
+      },
+      {
+        status: { in: [...UNPAID_STATUSES] },
+        issueDate: { gte: start, lt: end },
+      },
+    ],
+  };
+};
+
 const ensureMonth = (value?: number | null, fallback?: number) => {
   if (typeof value !== 'number' || Number.isNaN(value)) {
     return fallback ?? 1;
@@ -108,67 +154,54 @@ const resolveReportingUserIds = async (scope: ReportingScope): Promise<string[]>
 };
 
 export async function getInvoiceStatuses(scope: ReportingScope) {
-  const userIds = await resolveReportingUserIds(scope);
-  const userFilter =
-    userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } };
-  const rawStatuses = await prisma.invoice.findMany({
-    where: userFilter,
-    select: { status: true },
-    distinct: ['status'],
-  });
-  const unique = Array.from(
-    new Set(
-      rawStatuses
-        .map((entry) => entry.status as InvoiceStatus | null)
-        .filter((status): status is InvoiceStatus => Boolean(status)),
-    ),
-  );
-  unique.sort();
-  return ['ALL', ...unique];
+  return ['ALL', 'UNPAID', 'PAID'];
 }
-
-const invoiceStatusSet = new Set(Object.values(InvoiceStatus));
 
 export async function getReportingSummary(scope: ReportingScope, filters: ReportingFilters) {
   const userIds = await resolveReportingUserIds(scope);
+  const uiStatus = normalizeUiStatus(filters.status);
+  const userScopeWhere =
+    userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } };
+
   // Get total paid invoice amount
   const paidInvoiceTotal = await prisma.invoice.aggregate({
     where: {
-      ...(userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } }),
-      status: 'PAID',
+      ...userScopeWhere,
+      status: { in: [...PAID_STATUSES] },
     },
     _sum: { total: true },
   });
   // Get total unpaid invoice amount
   const unpaidInvoiceTotal = await prisma.invoice.aggregate({
     where: {
-      ...(userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } }),
-      status: { not: 'PAID' },
+      ...userScopeWhere,
+      status: { in: [...UNPAID_STATUSES] },
     },
     _sum: { total: true },
   });
   // Get unpaid invoice count for scope (no filters)
   const unpaidInvoiceCount = await prisma.invoice.count({
     where: {
-      ...(userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } }),
-      status: { not: 'PAID' },
+      ...userScopeWhere,
+      status: { in: [...UNPAID_STATUSES] },
     },
   });
   const totalInvoiceCount = await prisma.invoice.count({
-    where: userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } },
+    where: {
+      ...userScopeWhere,
+      status: { in: [...REPORTABLE_STATUSES] },
+    },
   });
   // Get paid invoice count for scope (no filters)
   const paidInvoiceCount = await prisma.invoice.count({
     where: {
-      ...(userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } }),
-      status: 'PAID',
+      ...userScopeWhere,
+      status: { in: [...PAID_STATUSES] },
     },
   });
   const now = new Date();
   const year = filters.year || now.getFullYear();
   const month = ensureMonth(filters.month, now.getMonth() + 1);
-  const rawStatus = filters.status && filters.status !== 'ALL' ? filters.status : undefined;
-  const statusFilter: InvoiceStatus | undefined = rawStatus && invoiceStatusSet.has(rawStatus as InvoiceStatus) ? (rawStatus as InvoiceStatus) : undefined;
   const period = filters.period || 'monthly';
 
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
@@ -185,8 +218,7 @@ export async function getReportingSummary(scope: ReportingScope, filters: Report
   const periodEnd = period === 'yearly' ? yearEnd : monthEnd;
   const prevPeriodStart = period === 'yearly' ? prevYearStart : prevMonthStart;
   const prevPeriodEnd = period === 'yearly' ? prevYearEnd : prevMonthEnd;
-  const invoiceScopeFilter =
-    userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } };
+  const invoiceScopeFilter = userScopeWhere;
   const recurringScopeFilter =
     userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } };
 
@@ -249,16 +281,14 @@ export async function getReportingSummary(scope: ReportingScope, filters: Report
     where: {
       ...invoiceScopeFilter,
       recurring: false,
-      paidAt: {
-        gte: periodStart,
-        lt: periodEnd,
-      },
-      ...(statusFilter ? { status: statusFilter } : {}),
+      ...buildPeriodWhere(uiStatus, periodStart, periodEnd),
     },
     select: {
       total: true,
       dueDate: true,
       paidAt: true,
+      issueDate: true,
+      status: true,
     },
   });
 
@@ -274,11 +304,7 @@ export async function getReportingSummary(scope: ReportingScope, filters: Report
   const totalThisPeriod = await prisma.invoice.aggregate({
     where: {
       ...invoiceScopeFilter,
-      paidAt: {
-        gte: periodStart,
-        lt: periodEnd,
-      },
-      ...(statusFilter ? { status: statusFilter } : {}),
+      ...buildPeriodWhere(uiStatus, periodStart, periodEnd),
     },
     _sum: { total: true },
   });
@@ -286,11 +312,7 @@ export async function getReportingSummary(scope: ReportingScope, filters: Report
   const totalPrevPeriod = await prisma.invoice.aggregate({
     where: {
       ...invoiceScopeFilter,
-      paidAt: {
-        gte: prevPeriodStart,
-        lt: prevPeriodEnd,
-      },
-      ...(statusFilter ? { status: statusFilter } : {}),
+      ...buildPeriodWhere(uiStatus, prevPeriodStart, prevPeriodEnd),
     },
     _sum: { total: true },
   });
@@ -307,18 +329,16 @@ export async function getReportingSummary(scope: ReportingScope, filters: Report
   const tableEnd = period === 'yearly' ? periodEnd : yearEnd;
 
   const invoiceFilter = {
-    ...(userIds.length === 1 ? { userId: userIds[0] } : { userId: { in: userIds } }),
-    paidAt: {
-      gte: tableStart,
-      lt: tableEnd,
-    },
-    ...(statusFilter ? { status: statusFilter } : {}),
+    ...invoiceScopeFilter,
+    ...buildPeriodWhere(uiStatus, tableStart, tableEnd),
   };
 
   const allInvoices = await prisma.invoice.findMany({
     where: invoiceFilter,
     select: {
       paidAt: true,
+      issueDate: true,
+      status: true,
       recurring: true,
       total: true,
     },
@@ -328,9 +348,12 @@ export async function getReportingSummary(scope: ReportingScope, filters: Report
   const monthlyMap = new Map<string, { month: Date; invoice_type: string; invoices: number; total: number }>();
   
   for (const invoice of allInvoices) {
-    if (!invoice.paidAt) continue;
-    
-    const monthKey = new Date(invoice.paidAt.getFullYear(), invoice.paidAt.getMonth(), 1).toISOString();
+    const status = String(invoice.status ?? '').toUpperCase();
+    const isPaidLike = PAID_STATUSES.includes(status as (typeof PAID_STATUSES)[number]);
+    const dateSource = isPaidLike ? invoice.paidAt : invoice.issueDate;
+    if (!dateSource) continue;
+
+    const monthKey = new Date(dateSource.getFullYear(), dateSource.getMonth(), 1).toISOString();
     const invoiceType = invoice.recurring ? 'subscription' : 'one_time';
     
     if (monthlyMap.has(monthKey)) {
@@ -339,7 +362,7 @@ export async function getReportingSummary(scope: ReportingScope, filters: Report
       existing.total += invoice.total ?? 0;
     } else {
       monthlyMap.set(monthKey, {
-        month: new Date(invoice.paidAt.getFullYear(), invoice.paidAt.getMonth(), 1),
+        month: new Date(dateSource.getFullYear(), dateSource.getMonth(), 1),
         invoice_type: invoiceType,
         invoices: 1,
         total: invoice.total ?? 0,
@@ -440,9 +463,7 @@ export async function getPerUserTotals(scope: ReportingScope, filters: Reporting
   const now = new Date();
   const year = filters.year || now.getFullYear();
   const month = ensureMonth(filters.month, now.getMonth() + 1);
-  const rawStatus = filters.status && filters.status !== 'ALL' ? filters.status : undefined;
-  const statusFilter: InvoiceStatus | undefined =
-    rawStatus && invoiceStatusSet.has(rawStatus as InvoiceStatus) ? (rawStatus as InvoiceStatus) : undefined;
+  const uiStatus = normalizeUiStatus(filters.status);
   const period = filters.period || 'monthly';
 
   const monthStart = new Date(year, month - 1, 1);
@@ -456,11 +477,7 @@ export async function getPerUserTotals(scope: ReportingScope, filters: Reporting
     by: ['userId'],
     where: {
       userId: { in: userIds },
-      paidAt: {
-        gte: periodStart,
-        lt: periodEnd,
-      },
-      ...(statusFilter ? { status: statusFilter } : {}),
+      ...buildPeriodWhere(uiStatus, periodStart, periodEnd),
     },
     _sum: { total: true },
   });
@@ -490,9 +507,7 @@ export async function getPerClientTotals(scope: ReportingScope, filters: Reporti
   const now = new Date();
   const year = filters.year || now.getFullYear();
   const month = ensureMonth(filters.month, now.getMonth() + 1);
-  const rawStatus = filters.status && filters.status !== 'ALL' ? filters.status : undefined;
-  const statusFilter: InvoiceStatus | undefined =
-    rawStatus && invoiceStatusSet.has(rawStatus as InvoiceStatus) ? (rawStatus as InvoiceStatus) : undefined;
+  const uiStatus = normalizeUiStatus(filters.status);
   const period = filters.period || 'monthly';
 
   const monthStart = new Date(year, month - 1, 1);
@@ -506,11 +521,7 @@ export async function getPerClientTotals(scope: ReportingScope, filters: Reporti
     by: ['clientId'],
       where: {
         userId: userIds.length === 1 ? userIds[0] : { in: userIds },
-        paidAt: {
-          gte: periodStart,
-          lt: periodEnd,
-        },
-        status: statusFilter || 'PAID',
+        ...buildPeriodWhere(uiStatus, periodStart, periodEnd),
       },
     _sum: { total: true },
   });

@@ -1,5 +1,8 @@
 import Stripe from 'stripe';
 import prisma from './prisma';
+import {getTrialWindow} from './trial-policy';
+import {expireProTrials} from '@/services/trial-expiration';
+export {TRIAL_LENGTH_MS} from './trial-policy';
 import { sendTrialReminderEmail } from './email';
 
 // Define minimal types to avoid dependency on @prisma/client
@@ -18,6 +21,7 @@ interface User {
   updatedAt?: Date | string;
   subscriptionCancelAt?: Date | null;
   subscriptionStatus?: string | null;
+  planOwner?: User | null;
 }
 
 interface Company {
@@ -28,14 +32,7 @@ interface Company {
   updatedAt?: Date | string;
 }
 
-interface Client {
-  id: string;
-  companyId: string;
-  archived?: boolean;
-  createdAt?: Date | string;
-}
-
-type UserRole = 'USER' | 'ADMIN' | 'OWNER';
+type UserRole = 'USER' | 'ADMIN' | 'OWNER' | 'SUPERADMIN';
 type UserWithRole = User & { role?: UserRole };
 type UserWithCompany = User & { company?: Company | null };
 type UserWithPlanOwner = UserWithCompany & { planOwner?: User | null };
@@ -55,18 +52,30 @@ const getPlanReferenceUser = (user: User): User => {
   return user;
 };
 
-const DAY_MS = 1000 * 60 * 60 * 24;
-export const TRIAL_LENGTH_MS = 30 * DAY_MS;
-const GRACE_LENGTH_MS = 7 * DAY_MS;
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripeClient = stripeSecretKey ? new Stripe(stripeSecretKey, { apiVersion: '2026-01-28.clover' as const }) : null;
 const stripeInactiveStatuses = new Set(['canceled', 'incomplete', 'incomplete_expired', 'unpaid']);
+const MANUAL_PRO_SUBSCRIPTION_PREFIX = 'ADMIN_GRANTED:';
+
+/** Returns a unique non-Stripe subscription marker for a manually granted Pro plan. */
+export function createManualProSubscriptionId(userId: string): string {
+  return `${MANUAL_PRO_SUBSCRIPTION_PREFIX}${userId}`;
+}
+
+/** Identifies current and legacy non-Stripe subscription markers. */
+export function isManualProSubscriptionId(subscriptionId?: string | null): boolean {
+  return (
+    subscriptionId === 'ALWAYS' ||
+    subscriptionId === '1' ||
+    Boolean(subscriptionId?.startsWith(MANUAL_PRO_SUBSCRIPTION_PREFIX))
+  );
+}
 
 type StripeSubscriptionCheck = { active: boolean; error?: string };
 
 const hasActiveStripeSubscription = async (subscriptionId?: string | null): Promise<StripeSubscriptionCheck> => {
   if (!subscriptionId) return { active: false };
-  if (subscriptionId === 'ALWAYS') return { active: true };
+  if (isManualProSubscriptionId(subscriptionId)) return { active: true };
   if (!stripeClient) return { active: false, error: 'Stripe secret key is not configured' };
   try {
     const subscription = await stripeClient.subscriptions.retrieve(subscriptionId);
@@ -78,7 +87,7 @@ const hasActiveStripeSubscription = async (subscriptionId?: string | null): Prom
       return { active: false, error: 'Subscription is scheduled to cancel or already canceled' };
     }
     return { active: true };
-  } catch (error: any) {
+  } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Unknown Stripe error';
     console.error('Stripe subscription check failed:', message);
     return { active: false, error: message };
@@ -102,38 +111,10 @@ export type CurrentPlan = {
 
 const normalizePlanTier = (tier?: string): PlanTier => {
   if (!tier) return 'FREE';
-  const upper = tier.toUpperCase();
+  const upper = tier.trim().toUpperCase();
   if (upper === 'PRO') return 'PRO';
   if (upper === 'PRO_TRIAL') return 'PRO_TRIAL';
   return 'FREE';
-};
-
-const archiveExcessClients = async (userId: string) => {
-  if (!prisma) {
-    console.warn('Prisma client not available, skipping excess client archiving');
-    return;
-  }
-
-  // determine companyId for the user
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { companyId: true },
-  });
-  const companyId = user?.companyId ?? null;
-  if (!companyId) return;
-
-  const clients = await prisma.client.findMany({
-    where: { companyId, archived: false },
-    orderBy: { createdAt: 'asc' },
-    select: { id: true },
-  });
-
-  if (clients.length <= 3) return;
-  const toArchive = clients.slice(3).map((client) => client.id);
-  await prisma.client.updateMany({
-    where: { id: { in: toArchive } },
-    data: { archived: true },
-  });
 };
 
 const attachPlanOwner = async <T extends UserWithCompany>(user: T): Promise<T & { planOwner?: User | null }> => {
@@ -242,35 +223,18 @@ export async function ensureTrialState(user: User) {
     return hydrateWithCompany(user);
   }
 
-  if (planTier !== 'PRO_TRIAL' || !user.proTrialEndsAt) {
+  if (planTier !== 'PRO_TRIAL' || user.stripeSubscriptionId) {
     return hydrateWithCompany(user);
   }
 
-  const trialEndsAt = user.proTrialEndsAt ? (typeof user.proTrialEndsAt === 'string' ? new Date(user.proTrialEndsAt) : user.proTrialEndsAt) : new Date();
-  const graceEndsAt = new Date(trialEndsAt.getTime() + GRACE_LENGTH_MS);
-
-  if (now > graceEndsAt.getTime()) {
-    await archiveExcessClients(user.id);
-    if (!prisma) {
-      console.warn('Prisma client not available, returning user without update');
-      return hydrateWithCompany({
-        ...user,
-        planTier: 'FREE',
-        proTrialEndsAt: null,
-        proTrialReminderSent: false,
-      } as User);
-    }
-
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        planTier: 'FREE',
-        proTrialEndsAt: null,
-        proTrialReminderSent: false,
-      },
-    });
-    return hydrateWithCompany(updated);
+  const window = getTrialWindow(user, now);
+  if (window.phase === 'expired' || window.phase === 'invalid') {
+    await expireProTrials({userId:user.id,now});
+    const fresh = await prisma.user.findUnique({where:{id:user.id}});
+    return hydrateWithCompany(fresh ?? user);
   }
+  const trialEndsAt = window.trialEndsAt!;
+  const graceEndsAt = window.graceEndsAt!;
 
   if (
     !user.proTrialReminderSent &&
@@ -303,17 +267,15 @@ export function describePlan(user: User): CurrentPlan {
   const isAdminProOverride = role === 'ADMIN' && planSubject.stripeSubscriptionId === '1';
   const planTier = isAdminProOverride ? 'PRO' : normalizePlanTier(planSubject.planTier);
   const now = Date.now();
-  const trialEndsAt = planSubject.proTrialEndsAt ? new Date(planSubject.proTrialEndsAt) : undefined;
-  const graceEndsAt = trialEndsAt ? new Date(trialEndsAt.getTime() + GRACE_LENGTH_MS) : undefined;
-  const isTrialActive =
-    planTier === 'PRO_TRIAL' && trialEndsAt !== undefined && now < trialEndsAt.getTime();
-  const isInGracePeriod =
-    planTier === 'PRO_TRIAL' &&
-    trialEndsAt !== undefined &&
-    graceEndsAt !== undefined &&
-    now >= trialEndsAt.getTime() &&
-    now < graceEndsAt.getTime();
-  const effectiveTier = planTier === 'PRO' || planTier === 'PRO_TRIAL' ? 'PRO' : 'FREE';
+  const window = getTrialWindow({proTrialEndsAt:planSubject.proTrialEndsAt,createdAt:planTier==='PRO_TRIAL'?planSubject.createdAt:undefined}, now);
+  const trialEndsAt = window.trialEndsAt ?? undefined;
+  const graceEndsAt = window.graceEndsAt ?? undefined;
+  const isTrialActive = planTier === 'PRO_TRIAL' && window.phase === 'active';
+  const isInGracePeriod = planTier === 'PRO_TRIAL' && window.phase === 'grace';
+  const effectiveTier =
+    planTier === 'PRO' || (planTier === 'PRO_TRIAL' && (isTrialActive || isInGracePeriod))
+      ? 'PRO'
+      : 'FREE';
 
   return {
     planTier,
@@ -330,6 +292,12 @@ export function describePlan(user: User): CurrentPlan {
 export async function getCurrentPlan(user: User): Promise<CurrentPlan> {
   const basePlan = describePlan(user);
   const planSubject = getPlanReferenceUser(user);
+  if (basePlan.planTier === 'PRO' && isManualProSubscriptionId(planSubject.stripeSubscriptionId)) {
+    return {
+      ...basePlan,
+      subscriptionStatus: 'admin_granted',
+    };
+  }
   if (basePlan.planTier !== 'PRO' || !planSubject.stripeSubscriptionId) {
     return basePlan;
   }

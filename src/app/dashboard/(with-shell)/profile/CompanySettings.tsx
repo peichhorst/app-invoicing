@@ -2,10 +2,13 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { normalizeStateValue } from '@/lib/states';
+import { canManageCompanySettings } from '@/lib/company-permissions';
 import { Country, State, City } from 'country-state-city';
 import { HexColorPicker } from 'react-colorful';
 import { INDUSTRY_OPTIONS, OTHER_INDUSTRY_VALUE } from '@/constants/industry';
 import { StripeWebhookManualWarning } from '@/components/StripeWebhookManualWarning';
+import { DEFAULT_COMPANY_NAME, isDefaultCompanyName } from '@/lib/company-name';
+import CustomPaymentInstructions from '@/components/invoicing/CustomPaymentInstructions';
 
 type CountryModel = ReturnType<typeof Country.getAllCountries>[number];
 type StateModel = ReturnType<typeof State.getStatesOfCountry>[number];
@@ -25,6 +28,7 @@ type CompanySettingsProps = {
   initialZelleHandle?: string | null;
   initialMailToAddressEnabled?: boolean | null;
   initialMailToAddressTo?: string | null;
+  initialCustomPaymentInstructions?: string | null;
   initialTrackdriveToken?: string | null;
   initialTrackdriveEnabled?: boolean | null;
   initialStripeFeeResponsibility?: 'business_absorbs' | 'client_pays' | null;
@@ -144,7 +148,7 @@ function SearchableSelect({
         }}
         placeholder={placeholder}
         disabled={disabled}
-        className="w-full cursor-pointer caret-transparent rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 disabled:cursor-not-allowed disabled:bg-zinc-100"
+        className="w-full cursor-pointer caret-transparent rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 disabled:cursor-not-allowed disabled:bg-zinc-100"
       />
       {open && !disabled && (
         <div className="absolute z-50 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-zinc-200 bg-white shadow-lg">
@@ -204,6 +208,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
     initialZelleHandle,
     initialMailToAddressEnabled,
     initialMailToAddressTo,
+    initialCustomPaymentInstructions,
     initialTrackdriveToken,
     initialTrackdriveEnabled,
     initialStripeFeeResponsibility,
@@ -342,7 +347,8 @@ export default function CompanySettings(props: CompanySettingsProps) {
         updateAllAccentColors(defaultPalette);
         window.dispatchEvent(new CustomEvent('accent-color-updated', { detail: defaultPalette[500] }));
       };
-  const effectiveInitialName = onboardingMode ? '' : initialName ?? '';
+  const effectiveInitialName =
+    onboardingMode && isDefaultCompanyName(initialName) ? '' : initialName ?? '';
   const effectiveInitialEmail = initialEmail ?? '';
   const effectiveInitialAddress = onboardingMode
     ? {
@@ -375,7 +381,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
   const normalizedVenmoHandle = initialVenmoHandle?.trim() ?? '';
   const normalizedZelleHandle = initialZelleHandle?.trim() ?? '';
   const normalizedMailTo = initialMailToAddressTo?.trim() ?? '';
-  const defaultMailToEnabled = initialMailToAddressEnabled ?? !normalizedMailTo;
+  const defaultMailToEnabled = initialMailToAddressEnabled ?? false;
   const normalizedTrackdriveToken = initialTrackdriveToken?.trim() ?? '';
   const normalizedTrackdriveEnabled = Boolean(initialTrackdriveEnabled);
   const normalizedStripeFeeResponsibility =
@@ -446,6 +452,9 @@ export default function CompanySettings(props: CompanySettingsProps) {
   );
   const [stripePaymentMethodCard, setStripePaymentMethodCard] = useState(normalizedStripePaymentMethodCard);
   const [stripePaymentMethodAch, setStripePaymentMethodAch] = useState(normalizedStripePaymentMethodAch);
+  const initialInstructions = initialCustomPaymentInstructions?.trim() ?? '';
+  const [useCustomInstructions, setUseCustomInstructions] = useState(Boolean(initialInstructions));
+  const [customInstructions, setCustomInstructions] = useState(initialInstructions);
   const [useVenmo, setUseVenmo] = useState(Boolean(normalizedVenmoHandle));
   const [useZelle, setUseZelle] = useState(Boolean(normalizedZelleHandle));
   const [venmoHandleValue, setVenmoHandleValue] = useState(normalizedVenmoHandle);
@@ -576,10 +585,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
   const [positionName, setPositionName] = useState(normalizedPositionName);
   const showPersonalFields = onboardingMode && !hidePersonalFields;
 
-  const roleLabel = (role ?? 'USER').toUpperCase();
-  const isOwner = roleLabel === 'OWNER';
-  const isAdmin = roleLabel === 'ADMIN';
-  const hasCompanyAccess = isOwner || isAdmin;
+  const hasCompanyAccess = canManageCompanySettings(role);
 
   const normalizedInitialName = effectiveInitialName?.trim() ?? '';
   const normalizedWebsite = initialWebsite?.trim() ?? '';
@@ -602,6 +608,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
     stripeAccountIdValue.trim() !== normalizedStripeAccountId ||
     stripePublishableKeyValue.trim() !== normalizedStripePublishableKey ||
     useCustomStripe !== Boolean(normalizedStripeAccountId || normalizedStripePublishableKey);
+  const customInstructionsDirty = (useCustomInstructions ? customInstructions.trim() : '') !== initialInstructions;
   const venmoDirty = venmoHandleValue.trim() !== normalizedVenmoHandle || useVenmo !== Boolean(normalizedVenmoHandle);
   const zelleDirty = zelleHandleValue.trim() !== normalizedZelleHandle || useZelle !== Boolean(normalizedZelleHandle);
   const mailToDirty =
@@ -638,6 +645,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
       stripeDirty ||
       stripeFeeDirty ||
       stripeMethodsDirty ||
+      customInstructionsDirty ||
       venmoDirty ||
       zelleDirty ||
       mailToDirty ||
@@ -727,7 +735,15 @@ export default function CompanySettings(props: CompanySettingsProps) {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = companyInput.trim();
-    const trimmedWebsite = websiteInput.trim();
+    if (onboardingMode && (!trimmed || isDefaultCompanyName(trimmed))) {
+      setError('Enter your real business name before continuing.');
+      setMessage(null);
+      return;
+    }
+    if (useCustomInstructions && !customInstructions.trim()) {
+      setError('Enter custom payment instructions or uncheck the option.');
+      return;
+    }
     startTransition(async () => {
       setError(null);
       setMessage(null);
@@ -753,8 +769,9 @@ export default function CompanySettings(props: CompanySettingsProps) {
             stripePublishableKey: useCustomStripe ? stripePublishableKeyValue.trim() || null : null,
             venmoHandle: useVenmo ? venmoHandleValue.trim() || null : null,
             zelleHandle: useZelle ? zelleHandleValue.trim() || null : null,
+            customPaymentInstructions: useCustomInstructions ? customInstructions.trim() || null : null,
             mailToAddressEnabled,
-            mailToAddressTo: mailToAddressEnabled ? computedMailToValue : null,
+            mailToAddressTo: mailToAddressEnabled && payableOption === 'custom' ? customPayableValue.trim() || null : null,
             trackdriveLeadToken: leadTokenEnabled ? leadTokenValue.trim() || null : null,
             trackdriveLeadEnabled: leadTokenEnabled,
             primaryColor: accentColor || null,
@@ -776,7 +793,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
           body: JSON.stringify(payload),
         });
         const bodyText = await res.text();
-        let responsePayload: { error?: string; details?: any } | null = null;
+        let responsePayload: { error?: string; details?: unknown } | null = null;
         if (bodyText) {
           try {
             responsePayload = JSON.parse(bodyText);
@@ -796,6 +813,21 @@ export default function CompanySettings(props: CompanySettingsProps) {
         setCompanyInput(trimmed);
         setMessage('Settings saved.');
         setError(null);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('sidebar-profile-updated', {
+              detail: {
+                companyName: trimmed,
+                name: showPersonalFields ? personalName.trim() || null : undefined,
+                positionCustom: showPersonalFields ? { name: positionName.trim() || 'Owner' } : undefined,
+                company: {
+                  name: trimmed,
+                  logoUrl: companyLogoUrl.trim() || null,
+                },
+              },
+            }),
+          );
+        }
         // After save, update all accent color variables for global design (fallback to defaults when cleared)
         updateAllAccentColors(accentColor || defaultPalette);
         // After save, only onboarding should advance flow; settings should stay on the current tab/page.
@@ -813,13 +845,13 @@ export default function CompanySettings(props: CompanySettingsProps) {
 
  
 
-  const paymentDisabled = !(isOwner || isAdmin);
+  const paymentDisabled = disabled || !hasCompanyAccess;
   const paymentLabelClass = paymentDisabled
     ? 'flex items-center gap-2 text-sm font-semibold text-zinc-500'
     : 'flex items-center gap-2 text-sm font-semibold text-zinc-800';
   const inputClass =
-    'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10';
-  const disabledInputClass = `${inputClass} bg-zinc-100 text-zinc-500 placeholder:text-zinc-400 cursor-not-allowed`;
+    'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10';
+  const disabledInputClass = `${inputClass} bg-zinc-100 text-zinc-500 placeholder:text-zinc-300 cursor-not-allowed`;
 
   const countryOptions = useMemo<CountryModel[]>(() => {
     const all: CountryModel[] = Country.getAllCountries();
@@ -857,7 +889,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
   const [mapMode, setMapMode] = useState<'roadmap' | 'satellite'>('roadmap');
   const stripeSectionRef = useRef<HTMLDivElement | null>(null);
   const STRIPE_LOSS_DOC = 'https://dashboard.stripe.com/settings/connect/platform-profile';
-  const STRIPE_WEBHOOK_ENDPOINT = `${process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app'}/api/stripe/webhook`;
+  const STRIPE_WEBHOOK_ENDPOINT = `${process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app'}/api/stripe/webhook`;
   const STRIPE_RETURN_PARAM = 'stripe_return';
 
   useEffect(() => {
@@ -1025,7 +1057,9 @@ export default function CompanySettings(props: CompanySettingsProps) {
             return;
           }
           const geocoder = new googleMaps.Geocoder();
-          geocoder.geocode({ location: { lat: latitude, lng: longitude } }, (results: any, status: any) => {
+          geocoder.geocode(
+            { location: { lat: latitude, lng: longitude } },
+            (results, status) => {
             if (status === 'OK' && results && results[0]) {
               const place = results[0];
               let street = '';
@@ -1063,7 +1097,8 @@ export default function CompanySettings(props: CompanySettingsProps) {
               setCountry(country);
             }
             setLoadingLocation(false);
-          });
+            },
+          );
         } catch (error) {
           console.error('Geocoding error:', error);
           setLoadingLocation(false);
@@ -1213,10 +1248,10 @@ export default function CompanySettings(props: CompanySettingsProps) {
 
 
   return (
- <section className="space-y-6 rounded-2xl border border-zinc-200 bg-white/70 p-6 mb-2 shadow-sm">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">Business Details</p>
-        </div>
+ <section className="mb-2 space-y-6 rounded-2xl border border-brand-primary-600 bg-white p-6 shadow-sm">
+        <h2 className="-mx-6 -mt-6 mb-6 rounded-t-2xl bg-brand-primary-600 px-4 py-2 text-center text-xl font-bold uppercase tracking-[0.3em] text-[var(--color-brand-contrast)]">
+          Business
+        </h2>
 
       <form onSubmit={handleSubmit} className="space-y-4 company-settings-form">
         <section className="space-y-4 rounded-2xl  bg-white/70 p-0">
@@ -1234,7 +1269,10 @@ export default function CompanySettings(props: CompanySettingsProps) {
                 <p className="text-xs text-zinc-500">We&apos;ll set this as your profile name for invoices and emails.</p>
               </div>
               <div className="space-y-1">
-                <label className="text-sm font-semibold text-zinc-700">Business Name</label>
+                <label className="text-sm font-semibold text-zinc-700">
+                  Business Name
+                  {onboardingMode && <span className="ml-1 text-rose-500">*</span>}
+                </label>
                 <input
                   name="Company"
                   value={companyInput}
@@ -1242,15 +1280,19 @@ export default function CompanySettings(props: CompanySettingsProps) {
                     setCompanyInput(event.target.value);
                     if (error) setError(null);
                   }}
+                  placeholder={onboardingMode ? 'Northwind Studio' : DEFAULT_COMPANY_NAME}
                   className={inputClass}
                 />
-                <p className="text-xs text-zinc-500">This name will show up on invoices, documents, and your workspace.</p>
+                <p className="text-xs text-zinc-500">Required. Use your company name, brand name, or your own name if you work independently.</p>
               </div>
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1">
-                <label className="text-sm font-semibold text-zinc-700">Business Name</label>
+                <label className="text-sm font-semibold text-zinc-700">
+                  Business Name
+                  {onboardingMode && <span className="ml-1 text-rose-500">*</span>}
+                </label>
                 <input
                   name="Company"
                   value={companyInput}
@@ -1258,6 +1300,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
                     setCompanyInput(event.target.value);
                     if (error) setError(null);
                   }}
+                  placeholder={onboardingMode ? 'Northwind Studio' : 'Northwind Studio'}
                   className={inputClass}
                 />
                 <p className="text-xs text-zinc-500">This name will show up on invoices, documents, and your workspace.</p>
@@ -1693,20 +1736,16 @@ export default function CompanySettings(props: CompanySettingsProps) {
 
         </section>
 
+        {hasCompanyAccess && (
         <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white/70 p-6 shadow-sm">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">Payment Details</p>
           </div>
-          {!(isOwner || isAdmin) && (
-            <div className="rounded-lg border border-brand-primary-100 bg-brand-primary-50/80 p-3 text-xs text-brand-primary-700">
-              Only workspace owners or admins can manage payment details. Contact an owner or admin to update these fields.
-            </div>
-          )}
             <p className="text-sm font-semibold text-zinc-900">Choose which options you want to have on your invoices:</p>
+          <CustomPaymentInstructions enabled={useCustomInstructions} value={customInstructions}
+            onEnabledChange={setUseCustomInstructions} onChange={setCustomInstructions} disabled={paymentDisabled} />
 
-          <fieldset className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
-            <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-              <div className="space-y-3 md:w-1/2">
+
                 <label className="flex items-center gap-2 text-sm font-semibold text-zinc-800">
                   <input
                     type="checkbox"
@@ -1715,16 +1754,22 @@ export default function CompanySettings(props: CompanySettingsProps) {
                     className="h-4 w-4 rounded border-zinc-300 text-brand-primary-600 focus:ring-brand-primary-500"
                     disabled={paymentDisabled}
                   />
-                  Send Check to Address
+                  Accept checks by mail
                 </label>
+
+          {mailToAddressEnabled && (
+          <fieldset className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+            <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+              <div className="space-y-3 md:w-1/2">
+
 
                 {mailToAddressEnabled && (
                   <div className="space-y-2 rounded-lg border border-dashed border-zinc-200 bg-white p-3">
-                    <p className="text-sm font-semibold text-zinc-900">Checks should be made payable to:</p>
+                    <p className="text-sm font-semibold text-zinc-900">Payee name</p>
                     <label className={paymentLabelClass}>
                       <input
                         type="radio"
-                        name="mailToAddressPayableOptionCompany"
+                        name="mailToAddressPayableOption"
                         value="same"
                         checked={payableOption === 'same'}
                         onChange={() => {
@@ -1734,7 +1779,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
                         disabled={paymentDisabled}
                         className="h-4 w-4 rounded border-zinc-300 text-brand-primary-600 focus:ring-brand-primary-500"
                       />
-                      Business Name
+                      Client-facing name
                     </label>
                     <label className={paymentLabelClass}>
                       <input
@@ -1751,6 +1796,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
                     {payableOption === 'custom' && (
                       <input
                         type="text"
+                        aria-label="Custom check payee"
                         placeholder="e.g. John A. Smith, LLC"
                         value={customPayableValue}
                         onChange={(event) => setCustomPayableValue(event.target.value)}
@@ -1769,8 +1815,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
                     </span>
                   </div>
                   <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
-                    <p className="text-xs uppercase tracking-[0.3em] text-zinc-500">Mail &amp; Issue Check To:</p>
-                    <p className="text-lg font-semibold text-zinc-900">{computedMailToValue || 'Your Company'}</p>
+                    <p className="text-sm text-zinc-900">Make checks payable to <strong>{computedMailToValue}</strong>.</p>
                     <div className="mt-3 space-y-1 text-sm text-gray-700">
                       {addressLine1 && <div>{addressLine1}</div>}
                       {addressLine2 && <div>{addressLine2}</div>}
@@ -1791,6 +1836,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
               )}
             </div>
           </fieldset>
+          )}
              
                   <div
             id="stripe"
@@ -1868,7 +1914,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
               {useCustomStripe && (
                 <div className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
                   <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
-                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-600">Stripe Processing Fees</p>
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-600">Default Stripe Processing Fees</p>
                     <div className="space-y-2">
                       <label className="flex items-start gap-2 text-sm text-zinc-800">
                         <input
@@ -2140,6 +2186,7 @@ export default function CompanySettings(props: CompanySettingsProps) {
             </div>
           </div>
         </section>
+        )}
 
         {hydrated && (
           <div className="flex flex-col gap-2">

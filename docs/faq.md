@@ -17,16 +17,12 @@ ClientWave is ideal for service-based businesses such as:
 - Any business that manages projects and client relationships
 
 ### How much does ClientWave cost?
-We offer several pricing tiers:
-- **Starter**: $29/month (up to 3 users)
-- **Professional**: $79/month (up to 10 users)
-- **Business**: $149/month (up to 25 users)
-- **Enterprise**: Custom pricing (unlimited users)
+ClientWave currently has Free and Pro plans, with a 30-day Pro trial. The homepage **See pricing** section shows the current Pro monthly amount from the deployed payment configuration. If that amount is unavailable, check the upgrade screen before paying. Do not quote the old Starter/Professional/Business price table.
 
-All plans include core features with enterprise plans offering additional customization and support.
+If you manage the workspace and see **Upgrade Plan**, open **Dashboard > Settings**, find the **Plan** card, and click **Upgrade Plan**. The **Upgrade to ClientWave Pro** screen shows the monthly amount before payment. Opening the screen does not buy a subscription. Existing Pro accounts may show cancellation controls or **Managed by a ClientWave administrator** instead. Team members and clients paying invoices should ask the workspace owner about the workspace subscription.
 
 ### Is there a free trial?
-Yes! We offer a 14-day free trial with full access to all features. No credit card is required to start your trial.
+Yes, new eligible accounts receive a 30-day Pro trial. Trial expiration and the grace period are described in the account setup guide.
 
 ### Can I cancel anytime?
 Yes, you can cancel your subscription at any time. Your service will continue until the end of your current billing period.
@@ -115,10 +111,10 @@ Yes, you can import:
 ## Features
 
 ### How do I create a proposal?
-1. Navigate to Opportunities
-2. Select an opportunity or create a new one
-3. Click "Create Proposal"
-4. Choose a template or start from scratch
+1. Go to **Dashboard > Proposals**
+2. Click **New proposal**
+3. Select the client
+4. Enter title/details (description/scope)
 5. Add line items and pricing
 6. Review and send to the client
 
@@ -274,29 +270,8 @@ Yes, you can:
 
 ## API and Development
 
-### Do you have an API?
-Yes, we offer a comprehensive REST API with:
-- Full CRUD operations
-- Real-time webhooks
-- OAuth 2.0 authentication
-- SDKs for popular languages
-- Extensive documentation
-
-### What programming languages have SDKs?
-We provide SDKs for:
-- JavaScript/Node.js
-- Python
-- PHP
-- Ruby
-- Java
-- C#
-- More are added based on demand
-
-### Is there a developer community?
-Yes, join our developer community at:
-- Community forum: https://community.clientwave.app
-- GitHub: https://github.com/clientwave
-- Developer blog: https://developers.clientwave.app
+### Do you have an API or a ticketing integration?
+ClientWave uses internal application API routes. A supported external ticketing API and support-ticketing integrations are not currently available. Do not promise public OAuth, machine API tokens, language SDKs, or ticket synchronization. See [API reference](./api-reference.md) for the verified scope. Ask which ticketing system the customer uses and whether they need ticket creation or status synchronization.
 
 ## Troubleshooting
 
@@ -387,3 +362,6 @@ Yes, we provide:
 
 ### Questions not answered here?
 Contact our support team at support@clientwave.app or use the in-app chat feature. We're happy to help!
+
+### Can I make an invoice without an account?
+Yes. Open [Free invoice generator](/free-invoice-generator), enter the business/client details, add line items and select **Download PDF**. No login or signup is required. The preview and PDF use the ClientWave invoice template. The draft stays in the current browser tab and is not saved, emailed or transferred when you create an account. All amounts are USD.

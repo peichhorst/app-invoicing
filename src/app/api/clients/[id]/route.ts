@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { withAuth, getScopedDb, AuthenticatedUser } from '@/lib/auth-filters';
 import { clientVisibilityWhere } from '@/lib/client-scope';
+import { deleteClientRecords } from '@/services/permanent-deletion';
 
 type ClientPayload = {
   companyName?: string;
@@ -178,27 +179,12 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
 
     const { id } = await params;
     
-    // Verify the user can access this client
-    let client;
-    if (user.role === 'OWNER' || user.role === 'ADMIN') {
-      client = await prisma.client.findUnique({
-        where: { id, companyId: user.companyId! },
-        select: { id: true },
-      });
-    } else {
-      // Regular users can only access clients assigned to them
-      client = await prisma.client.findUnique({
-        where: { 
-          id,
-          assignedToId: user.id
-        },
-        select: { id: true },
-      });
-    }
-    
+    const client = await prisma.client.findFirst({
+      where: { id, ...clientVisibilityWhere(user) },
+      select: { id: true },
+    });
     if (!client) return notFound();
-
-    await prisma.client.delete({ where: { id: client.id } });
+    await prisma.$transaction(async (tx) => deleteClientRecords(tx, client.id));
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error('Client delete error:', error);

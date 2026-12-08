@@ -1,3 +1,6 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
@@ -7,7 +10,7 @@ import { ContractActions } from './ContractActions';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ContractsPage() {
+export default async function ContractsPage({ searchParams }: { searchParams?: Promise<ListQuery> }) {
   const user = await getCurrentUser();
   if (!user) redirect('/');
 
@@ -20,6 +23,8 @@ export default async function ContractsPage() {
     orderBy: { createdAt: 'desc' },
   });
 
+  const range = queryWindow(contracts.length, await searchParams);
+  const visibleRows = contracts.slice(range.start, range.end);
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -55,7 +60,7 @@ export default async function ContractsPage() {
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
-          <table className="min-w-full divide-y divide-zinc-200">
+          <RecordTable columns={['Title','Client','Status','Created','Actions']} optional={[]} className="w-full divide-y divide-zinc-200">
             <thead className="bg-zinc-50">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-zinc-500">Title</th>
@@ -66,7 +71,7 @@ export default async function ContractsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 bg-white">
-              {contracts.map((contract) => (
+              {visibleRows.map((contract) => (
                 <tr key={contract.id} className="hover:bg-zinc-50">
                   <td className="whitespace-nowrap px-6 py-4">
                     <Link
@@ -111,9 +116,10 @@ export default async function ContractsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </RecordTable>
         </div>
       )}
+      <QueryPagination range={range} />
     </div>
   );
 }

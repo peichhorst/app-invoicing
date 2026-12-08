@@ -1,3 +1,4 @@
+import { asInvoiceFeeMode } from '@/lib/invoice-fees';
 // src/app/api/payments/create-intent/route.ts
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
@@ -10,6 +11,7 @@ import {
   isTruthyFlag,
   type StripeFeePaymentMethod,
 } from '@/lib/payments/stripe-fees';
+import { getInvoiceDisplayTotals } from '@/lib/invoice-display';
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripe = stripeSecretKey
@@ -18,6 +20,8 @@ const stripe = stripeSecretKey
 
 export async function POST(request: Request) {
   let paymentRecord: Payment | null = null;
+  let appointmentId: string | null = null;
+  let appointmentEmail: string | null = null;
   const userFromSession = await getCurrentUser().catch(() => null);
 
   if (!stripe) {
@@ -43,6 +47,7 @@ export async function POST(request: Request) {
     let invoiceTotal = 0;
     let invoiceCurrency = 'USD';
     let clientId: string | null = null;
+    let invoiceStripeFeeResponsibility: 'business_absorbs' | 'client_pays' | null = null;
 
     let companyStripeFeeResponsibility: 'business_absorbs' | 'client_pays' = 'business_absorbs';
     let companyAllowCard = true;
@@ -51,7 +56,24 @@ export async function POST(request: Request) {
     if (invoiceId) {
       const invoice = await prisma.invoice.findUnique({
         where: { id: invoiceId },
-        select: { clientId: true, id: true, userId: true, total: true, status: true, currency: true },
+        select: {
+          clientId: true,
+          id: true,
+          userId: true,
+          total: true,
+          status: true,
+          currency: true,
+          recurringParentId: true,
+          stripeFeeResponsibility: true,
+          items: {
+            select: {
+              quantity: true,
+              unitPrice: true,
+              taxRate: true,
+              total: true,
+            },
+          },
+        },
       });
       if (!invoice) {
         return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
@@ -59,11 +81,27 @@ export async function POST(request: Request) {
       if (sellerId && invoice.userId !== sellerId) {
         return NextResponse.json({ error: 'Invoice does not belong to seller' }, { status: 400 });
       }
+      const appointment = await prisma.booking?.findUnique?.({ where: { invoiceId }, select: { id: true, status: true, paymentExpiresAt: true, priceCents: true, clientEmail: true } });
+      if (appointment) {
+        if (appointment.status !== 'PAYMENT_PENDING' || !appointment.paymentExpiresAt || appointment.paymentExpiresAt <= new Date()) return NextResponse.json({ error: 'This appointment reservation expired or is no longer payable. Please choose a new appointment time.' }, { status: 409 });
+        if (Math.round(getInvoiceDisplayTotals(invoice).total * 100) !== appointment.priceCents) return NextResponse.json({ error: 'The appointment invoice changed. Please contact the business before paying.' }, { status: 409 });
+        appointmentId = appointment.id;
+        appointmentEmail = appointment.clientEmail;
+      }
       if (invoice.status === 'PAID') {
         return NextResponse.json({ error: 'Invoice already paid' }, { status: 400 });
       }
       if (!invoice.clientId) {
         return NextResponse.json({ error: 'Invoice missing client' }, { status: 400 });
+      }
+      invoiceStripeFeeResponsibility = asInvoiceFeeMode(invoice.stripeFeeResponsibility);
+        if (invoice.recurringParentId && !invoiceStripeFeeResponsibility) {
+        const recurringParent = await prisma.recurringInvoice.findUnique({
+          where: { id: invoice.recurringParentId },
+          select: { stripeFeeResponsibility: true },
+        });
+        invoiceStripeFeeResponsibility =
+          recurringParent?.stripeFeeResponsibility === 'client_pays' ? 'client_pays' : 'business_absorbs';
       }
       targetUser = (await prisma.user.findUnique({ where: { id: invoice.userId } })) || targetUser;
       if (targetUser?.companyId) {
@@ -82,10 +120,14 @@ export async function POST(request: Request) {
         companyAllowCard = company?.stripePaymentMethodCard !== false;
         companyAllowAch = Boolean(company?.stripePaymentMethodAch);
       }
-      amount = Math.max(1, Math.round((invoice.total || 0) * 100));
-      invoiceTotal = invoice.total ?? 0;
+      const invoiceTotals = getInvoiceDisplayTotals(invoice);
+      amount = Math.max(1, Math.round(invoiceTotals.total * 100));
+      invoiceTotal = invoiceTotals.total;
       invoiceCurrency = invoice.currency ?? 'USD';
       clientId = invoice.clientId ?? null;
+      if (appointmentId) {
+        paymentRecord = await prisma.payment.upsert({ where: { id: `appointment-${appointmentId}` }, create: { id: `appointment-${appointmentId}`, invoiceId, clientId, amount: new Prisma.Decimal(invoiceTotal), currency: invoiceCurrency, provider: PaymentProvider.stripe, status: PaymentStatus.initiated }, update: {} });
+      } else {
       paymentRecord = await prisma.payment.findFirst({
         where: {
           invoiceId,
@@ -106,6 +148,7 @@ export async function POST(request: Request) {
           },
         });
       }
+      }
     }
 
     if (sellerId && !targetUser) {
@@ -116,6 +159,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
     }
 
+    if (appointmentId) companyAllowAch = false;
     const enabledMethods: Array<'card' | 'us_bank_account'> = [];
     if (companyAllowCard) enabledMethods.push('card');
     if (companyAllowAch) enabledMethods.push('us_bank_account');
@@ -137,8 +181,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'ACH payments are disabled for this business.' }, { status: 400 });
     }
 
+    const effectiveFeeResponsibility =
+      invoiceId != null
+        ? (invoiceStripeFeeResponsibility ?? companyStripeFeeResponsibility)
+        : companyStripeFeeResponsibility;
     const applyStripeFee =
-      invoiceId != null ? companyStripeFeeResponsibility === 'client_pays' : applyStripeFeeFromBody;
+      invoiceId != null ? effectiveFeeResponsibility === 'client_pays' : applyStripeFeeFromBody;
     let effectiveMethod: StripeFeePaymentMethod = selectedMethod;
     let feeBreakdown = buildStripeFeeBreakdown(
       amount,
@@ -192,7 +240,7 @@ export async function POST(request: Request) {
     const params: Stripe.PaymentIntentCreateParams = {
       amount: finalAmountCents,
       currency: 'usd',
-      receipt_email: email || undefined,
+      receipt_email: appointmentEmail || email || undefined,
       metadata,
       payment_method_types: allowedPaymentMethods,
     };
@@ -210,6 +258,7 @@ export async function POST(request: Request) {
     try {
       intent = await stripe.paymentIntents.create(params, {
         stripeAccount: stripeAccountId,
+        ...(appointmentId ? { idempotencyKey: `appointment:${appointmentId}:card` } : {}),
       });
     } catch (createError: any) {
       const message = String(createError?.message ?? '');

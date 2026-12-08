@@ -41,3 +41,15 @@ If you are using a pooler URL that includes `pgbouncer` parameters, remove unsup
 5. Regenerate Prisma client if needed (`npx prisma generate`).
 
 If a column exists in the Prisma schema but not in the database, the app will fail at runtime when Prisma queries that model.
+
+## Production Rule
+
+Whenever a deploy includes a Prisma schema change that adds, removes, or changes a column/enum/table used at runtime, run the production migration as part of that rollout. Do not assume it can wait until later.
+
+Minimum production follow-through:
+1. Deploy the code change.
+2. Run the production migration immediately after, using the real production database target.
+3. Verify the new column/table exists in production.
+4. If direct migration connectivity is blocked from the current shell, apply the SQL change manually on the reachable production connection and record the migration in `_prisma_migrations`.
+
+This is mandatory for auth-critical and billing-critical models such as `User`, `Invoice`, `Payment`, `Company`, and scheduling tables.

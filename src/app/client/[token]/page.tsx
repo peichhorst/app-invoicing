@@ -1,9 +1,14 @@
 
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { InvoiceStatus } from '@prisma/client';
 import prisma from '@/lib/prisma';
-import { describePlan, ensureTrialState } from '@/lib/plan';
+import { ensureTrialState } from '@/lib/plan';
 import { isPastDueDateByDay } from '@/lib/date-status';
+import { generateUniqueShortCode } from '@/lib/shortcodes';
+import { getInvoiceDisplayTotals } from '@/lib/invoice-display';
+import { resolveInvoicePaymentMethods } from '@/lib/invoice-presentation';
+import { getInvoiceStatusLabel } from '@/lib/invoice-status';
 import type { CSSProperties } from 'react';
 import { ClientPortalTabs } from './ClientPortalTabs';
 
@@ -12,6 +17,8 @@ type ClientPortalPageProps = {
   params: Promise<{ token?: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
+
+type PortalTab = 'dashboard' | 'invoices' | 'proposals' | 'payments' | 'documents';
 
 const first = (value?: string | string[]) => (Array.isArray(value) ? value[0] : value);
 const currencyFormatter = new Intl.NumberFormat('en-US', {
@@ -65,6 +72,14 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
       return null;
     }
     const token = routeToken ?? queryToken;
+    const requestedTab = first(resolvedSearchParams.tab);
+    const initialTab: PortalTab =
+      requestedTab === 'invoices' ||
+      requestedTab === 'proposals' ||
+      requestedTab === 'payments' ||
+      requestedTab === 'documents'
+        ? requestedTab
+        : 'dashboard';
     if (!token) {
       return (
         <div className="min-h-screen bg-gray-50">
@@ -81,8 +96,19 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
           include: {
             company: { include: { owner: true } },
             invoices: {
+              where: { status: { notIn: [InvoiceStatus.VOID, InvoiceStatus.DRAFT] } },
               orderBy: { createdAt: 'desc' },
-              include: { user: true },
+              include: {
+                user: true,
+                items: {
+                  select: {
+                    quantity: true,
+                    unitPrice: true,
+                    taxRate: true,
+                    total: true,
+                  },
+                },
+              },
             },
           },
         },
@@ -97,17 +123,34 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
         </div>
       );
     }
+    const missingShortCodeInvoices = (portalUser.client.invoices ?? []).filter((invoice: any) => !invoice.shortCode);
+    if (missingShortCodeInvoices.length > 0) {
+      const assignedShortCodes = await Promise.all(
+        missingShortCodeInvoices.map(async (invoice: any) => {
+          const shortCode = await generateUniqueShortCode(prisma);
+          const updated = await prisma.invoice.update({
+            where: { id: invoice.id },
+            data: { shortCode },
+            select: { id: true, shortCode: true },
+          });
+          return updated;
+        })
+      );
+
+      const shortCodeMap = new Map(assignedShortCodes.map((invoice) => [invoice.id, invoice.shortCode]));
+      for (const invoice of portalUser.client.invoices) {
+        const assignedShortCode = shortCodeMap.get(invoice.id);
+        if (assignedShortCode) {
+          invoice.shortCode = assignedShortCode;
+        }
+      }
+    }
     const canonicalUser = await ensureTrialState(
       portalUser.client.invoices[0]?.user ?? portalUser.client.company.owner
     );
-    const plan = describePlan(canonicalUser);
-    const hasStripeConfig = Boolean(
-      canonicalUser.company?.stripePublishableKey &&
-        canonicalUser.company?.stripeAccountId
-    );
-    const alwaysPro = process.env.NEXT_PUBLIC_ALWAYS_PRO === 'true';
-    const payOnlineEnabled = (plan.effectiveTier === 'PRO' && hasStripeConfig) || alwaysPro;
-    const appBase = process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app';
+    const appBase = process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app';
+    const paymentMethods = resolveInvoicePaymentMethods(canonicalUser, { appBase });
+    const payOnlineEnabled = paymentMethods.payOnlineEnabled;
     const company = portalUser.client.company;
     const companyName = company?.name ?? 'Your company';
     const clientName =
@@ -128,7 +171,7 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
       return isPastDueDateByDay(invoice.dueDate, new Date());
     });
     const totalOutstanding = openInvoices.reduce((sum: number, invoice: any) => {
-      const total = Number(invoice?.total ?? 0);
+      const total = getInvoiceDisplayTotals(invoice).total;
       const paid = Number(invoice?.amountPaid ?? 0);
       return sum + Math.max(0, total - paid);
     }, 0);
@@ -138,10 +181,14 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
     const recentInvoices = invoices.slice(0, 4);
     const latestInvoice = invoices[0];
     const latestInvoiceViewHref = latestInvoice?.shortCode ? `/p/${latestInvoice.shortCode}/view` : null;
-    const latestInvoicePdfHref = latestInvoice?.shortCode ? `/p/${latestInvoice.shortCode}/pdf` : null;
+    const portalInvoicesHref = `/client/${encodeURIComponent(token)}?tab=invoices`;
+    const portalPaymentsHref = `/client/${encodeURIComponent(token)}?tab=payments`;
+    const portalDocumentsHref = `/client/${encodeURIComponent(token)}?tab=documents`;
+    const getInvoicePayHref = (invoiceId: string) =>
+      resolveInvoicePaymentMethods(canonicalUser, { appBase, invoiceId }).payLink;
     const nextDuePayHref =
       payOnlineEnabled && nextDueInvoice?.id
-        ? `${appBase}/payment?seller=${nextDueInvoice.userId}&invoice=${nextDueInvoice.id}`
+        ? getInvoicePayHref(nextDueInvoice.id)
         : null;
     const supportEmail =
       company?.email ??
@@ -192,7 +239,7 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-zinc-900">
-                  Invoice #{nextDueInvoice.invoiceNumber} - {currencyFormatter.format(Number(nextDueInvoice.total ?? 0))}
+                  Invoice #{nextDueInvoice.invoiceNumber} - {currencyFormatter.format(getInvoiceDisplayTotals(nextDueInvoice).total)}
                 </p>
                 <p className="text-xs text-zinc-600">
                   Due {nextDueInvoice.dueDate ? new Date(nextDueInvoice.dueDate).toLocaleDateString() : 'soon'}
@@ -200,7 +247,7 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
               </div>
               {payOnlineEnabled && nextDueInvoice.id ? (
                 <a
-                  href={`${appBase}/payment?seller=${nextDueInvoice.userId}&invoice=${nextDueInvoice.id}`}
+                  href={getInvoicePayHref(nextDueInvoice.id)}
                   className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-brand-primary-700"
                   target="_blank"
                   rel="noreferrer"
@@ -222,33 +269,36 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
             <p className="text-sm text-zinc-500">No activity yet.</p>
           ) : (
             <div className="space-y-2">
-              {recentInvoices.map((invoice: any) => (
-                <div
-                  key={invoice.id}
-                  className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white px-3 py-2"
-                >
-                  <div className="text-sm">
-                    <p className="font-semibold text-zinc-900">Invoice #{invoice.invoiceNumber}</p>
-                    <p className="text-xs text-zinc-500">
-                      {invoice.issueDate ? new Date(invoice.issueDate).toLocaleDateString() : 'No issue date'}
-                    </p>
+              {recentInvoices.map((invoice: any) => {
+                const total = getInvoiceDisplayTotals(invoice).total;
+                return (
+                  <div
+                    key={invoice.id}
+                    className="flex items-center justify-between rounded-xl border border-zinc-200 bg-white px-3 py-2"
+                  >
+                    <div className="text-sm">
+                      <p className="font-semibold text-zinc-900">Invoice #{invoice.invoiceNumber}</p>
+                      <p className="text-xs text-zinc-500">
+                        {invoice.issueDate ? new Date(invoice.issueDate).toLocaleDateString() : 'No issue date'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-zinc-900">
+                        {currencyFormatter.format(total)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] ${
+                          String(invoice.status ?? '') === 'PAID'
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-brand-primary-600 text-white'
+                        }`}
+                      >
+                        {getInvoiceStatusLabel(invoice.status, invoice.sentCount)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-zinc-900">
-                      {currencyFormatter.format(Number(invoice.total ?? 0))}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] ${
-                        String(invoice.status ?? '') === 'PAID'
-                          ? 'bg-emerald-500 text-white'
-                          : 'bg-brand-primary-600 text-white'
-                      }`}
-                    >
-                      {String(invoice.status ?? '')}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -256,9 +306,9 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
         <div className="space-y-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Quick actions</p>
           <div className="grid gap-2 sm:grid-cols-3">
-            {latestInvoiceViewHref ? (
-              <Link href={latestInvoiceViewHref} className={quickActionLinkClass}>
-                Open latest invoice
+            {invoices.length > 0 ? (
+              <Link href={portalInvoicesHref} className={quickActionLinkClass}>
+                View invoices
               </Link>
             ) : (
               <span className={quickActionMutedClass}>No invoices yet</span>
@@ -270,9 +320,9 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
             ) : (
               <span className={quickActionMutedClass}>No payment due</span>
             )}
-            {latestInvoicePdfHref ? (
-              <Link href={latestInvoicePdfHref} className={quickActionLinkClass} target="_blank" rel="noreferrer">
-                Download latest PDF
+            {invoices.length > 0 ? (
+              <Link href={portalDocumentsHref} className={quickActionLinkClass}>
+                View documents
               </Link>
             ) : (
               <span className={quickActionMutedClass}>No documents yet</span>
@@ -288,16 +338,16 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
           <span className="text-xs font-semibold uppercase tracking-[0.3em] text-zinc-500">Secure</span>
         </div>
         <div className="mt-4 space-y-4">
-          {portalUser.client.invoices.length === 0 ? (
+          {invoices.length === 0 ? (
             <div className="rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-500">
               No invoices yet.
             </div>
           ) : (
-            portalUser.client.invoices.map((invoice: any) => {
+            invoices.map((invoice: any) => {
               const total = new Intl.NumberFormat('en-US', {
                 style: 'currency',
                 currency: 'USD',
-              }).format(Number(invoice.total ?? 0));
+              }).format(getInvoiceDisplayTotals(invoice).total);
               const isPaid = invoice.status === 'PAID';
               const payOnlineAvailable = payOnlineEnabled && !isPaid;
               const issuedDate = invoice.issueDate ? new Date(invoice.issueDate).toLocaleDateString() : '';
@@ -318,11 +368,11 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
                           isPaid ? 'bg-emerald-500 text-white' : 'bg-brand-primary-600 text-white'
                         }`}
                       >
-                        {isPaid ? 'Paid' : invoice.status}
+                        {isPaid ? 'Paid' : getInvoiceStatusLabel(invoice.status, invoice.sentCount)}
                       </span>
-                      {isPaid && invoice.updatedAt ? (
+                      {isPaid && (invoice.paidAt || invoice.updatedAt) ? (
                         <span className="font-semibold text-zinc-900">
-                          {new Date(invoice.updatedAt).toLocaleDateString()}
+                          {new Date(invoice.paidAt ?? invoice.updatedAt).toLocaleDateString()}
                         </span>
                       ) : (
                         issuedDate && <span className="text-zinc-500">Issued {issuedDate}</span>
@@ -331,8 +381,9 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
                   </div>
                   <div className="flex flex-col items-end gap-2 text-sm">
                     <span className="text-zinc-900">{total}</span>
-                    {invoice.shortCode && (
-                      <div className="flex flex-col gap-1 text-xs font-semibold">
+                    <div className="flex flex-col items-end gap-1 text-xs font-semibold">
+                      {invoice.shortCode && (
+                        <>
                         <Link
                           href={`/p/${invoice.shortCode}/view`}
                           className="text-brand-primary-700 underline decoration-dotted"
@@ -347,49 +398,24 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
                         >
                           Download PDF
                         </Link>
-                        {payOnlineAvailable && (
-                          <a
-                            href={`${appBase}/payment?seller=${invoice.userId}&invoice=${invoice.id}`}
-                            className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-3 py-1.5 text-white transition hover:bg-brand-primary-700"
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Pay online
-                          </a>
-                        )}
-                      </div>
-                    )}
+                        </>
+                      )}
+                      {payOnlineAvailable && (
+                        <a
+                          href={getInvoicePayHref(invoice.id)}
+                          className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-3 py-1.5 text-white transition hover:bg-brand-primary-700"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Pay online
+                        </a>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
             })
           )}
-        </div>
-        <div className="space-y-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Quick actions</p>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {nextDuePayHref ? (
-              <a href={nextDuePayHref} target="_blank" rel="noreferrer" className={quickActionLinkClass}>
-                Pay next due
-              </a>
-            ) : (
-              <span className={quickActionMutedClass}>No payment due</span>
-            )}
-            {latestInvoiceViewHref ? (
-              <Link href={latestInvoiceViewHref} className={quickActionLinkClass}>
-                Open latest invoice
-              </Link>
-            ) : (
-              <span className={quickActionMutedClass}>No invoices yet</span>
-            )}
-            {latestInvoicePdfHref ? (
-              <Link href={latestInvoicePdfHref} className={quickActionLinkClass} target="_blank" rel="noreferrer">
-                Download latest PDF
-              </Link>
-            ) : (
-              <span className={quickActionMutedClass}>No documents yet</span>
-            )}
-          </div>
         </div>
       </section>
     );
@@ -460,9 +486,9 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
             ) : (
               <span className={quickActionMutedClass}>No payment due</span>
             )}
-            {latestInvoiceViewHref ? (
-              <Link href={latestInvoiceViewHref} className={quickActionLinkClass}>
-                View payment source
+            {invoices.length > 0 ? (
+              <Link href={portalPaymentsHref} className={quickActionLinkClass}>
+                View payments
               </Link>
             ) : (
               <span className={quickActionMutedClass}>No invoices yet</span>
@@ -490,21 +516,16 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
         <div className="space-y-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">Quick actions</p>
           <div className="grid gap-2 sm:grid-cols-3">
-            {latestInvoicePdfHref ? (
-              <Link
-                href={latestInvoicePdfHref}
-                className={quickActionLinkClass}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Download latest PDF
+            {invoices.length > 0 ? (
+              <Link href={portalDocumentsHref} className={quickActionLinkClass}>
+                View documents
               </Link>
             ) : (
               <span className={quickActionMutedClass}>No documents yet</span>
             )}
-            {latestInvoiceViewHref ? (
-              <Link href={latestInvoiceViewHref} className={quickActionLinkClass}>
-                Open latest invoice
+            {invoices.length > 0 ? (
+              <Link href={portalInvoicesHref} className={quickActionLinkClass}>
+                View invoices
               </Link>
             ) : (
               <span className={quickActionMutedClass}>No invoices yet</span>
@@ -528,6 +549,7 @@ export default async function ClientPortalPage({ params, searchParams }: ClientP
           companyLogo={companyLogo}
           clientName={clientName}
           clientInitials={clientInitials}
+          initialTab={initialTab}
           children={{
             dashboard: dashboardContent,
             invoices: invoicesContent,

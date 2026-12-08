@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg as PrismaPgAdapter } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { getDatabaseRuntimeConfig } from './database-config';
@@ -46,20 +46,9 @@ class PrismaWrapper {
     count: ({ where }: { where?: any }) => Promise<number>;
     upsert: ({ where, create, update }: { where: { id?: string; companyId_name?: { companyId: string; name: string } }; create: any; update: any }) => Promise<any>;
   };
-  public booking: {
-    findMany: ({ where, include, select, orderBy }: { where?: any; include?: any; select?: any; orderBy?: any }) => Promise<any[]>;
-    findFirst: ({ where, include, select }: { where?: any; include?: any; select?: any }) => Promise<any | null>;
-    findUnique: ({ where, include, select }: { where: { id?: string }; include?: any; select?: any }) => Promise<any | null>;
-    create: ({ data }: { data: any }) => Promise<any>;
-    update: ({ where, data, select }: { where: { id: string }; data: any; select?: any }) => Promise<any>;
-    delete: ({ where }: { where: { id: string } }) => Promise<any>;
-  };
-  public availability: {
-    findMany: ({ where, orderBy, select }: { where?: any; orderBy?: any; select?: any }) => Promise<any[]>;
-    findFirst: ({ where, select }: { where?: any; select?: any }) => Promise<any | null>;
-    deleteMany: ({ where }: { where?: any }) => Promise<{ count: number }>;
-    upsert: ({ where, create, update }: { where: { id?: string; userId_dayOfWeek?: { userId: string; dayOfWeek: number } }; create: any; update: any }) => Promise<any>;
-  };
+  public booking: PrismaClient['booking'];
+  public availability: PrismaClient['availability'];
+  public searchOpportunity: any;
 
   constructor() {
     const dbRuntimeConfig = getDatabaseRuntimeConfig(process.env);
@@ -110,9 +99,17 @@ class PrismaWrapper {
     this.position = this.getDelegateOrUnavailable('position');
     this.booking = this.getDelegateOrUnavailable('booking');
     this.availability = this.getDelegateOrUnavailable('availability');
+    this.searchOpportunity = this.getDelegateOrUnavailable('searchOpportunity');
   }
 
   // Proxy all properties to the underlying client
+  get availabilityException(): PrismaClient['availabilityException'] { return this.getDelegateOrUnavailable('availabilityException'); }
+  get schedulingEventType(): PrismaClient['schedulingEventType'] { return this.getDelegateOrUnavailable('schedulingEventType'); }
+  get schedulingHost(): PrismaClient['schedulingHost'] { return this.getDelegateOrUnavailable('schedulingHost'); }
+  get bookingParticipant(): PrismaClient['bookingParticipant'] { return this.getDelegateOrUnavailable('bookingParticipant'); }
+  get bookingNotification(): PrismaClient['bookingNotification'] { return this.getDelegateOrUnavailable('bookingNotification'); }
+  get rateLimitBucket(): PrismaClient['rateLimitBucket'] { return this.getDelegateOrUnavailable('rateLimitBucket'); }
+
   get session() {
     return this.prismaClient.session;
   }
@@ -133,8 +130,20 @@ class PrismaWrapper {
     return this.getDelegateOrUnavailable('client');
   }
 
+  get lead() {
+    return this.getDelegateOrUnavailable('lead');
+  }
+
   get payment() {
     return this.getDelegateOrUnavailable('payment');
+  }
+
+  get inventoryItem() {
+    return this.getDelegateOrUnavailable('inventoryItem');
+  }
+
+  get listing() {
+    return this.getDelegateOrUnavailable('listing');
   }
 
   private getDelegateOrUnavailable(delegateName: string) {
@@ -580,12 +589,18 @@ class PrismaWrapper {
     }
   }
 
-  async $transaction<T>(action: ((tx: PrismaWrapper) => Promise<T>) | Promise<T>[]) {
+  async $transaction<T>(
+    action:
+      | ((tx: Prisma.TransactionClient) => Promise<T>)
+      | ((tx: PrismaWrapper) => Promise<T>)
+      | Promise<T>[],
+    options?: { maxWait?: number; timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel }
+  ) {
     if (this.prismaClient.$transaction) {
-      return this.prismaClient.$transaction(action as any);
+      return this.prismaClient.$transaction(action as any, options);
     }
     if (typeof action === 'function') {
-      return action(this);
+      return (action as (tx: PrismaWrapper) => Promise<T>)(this);
     }
     return Promise.all(action);
   }

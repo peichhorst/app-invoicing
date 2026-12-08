@@ -77,21 +77,50 @@ Use standardized questions to assess opportunity quality:
 - Sort by creation date, value, or timeline
 - Use advanced filters for complex searches
 
-### Dashboard Opportunity Search (Quick Actions)
-- Open **Dashboard > Quick Actions > Opportunity Search**
-- Choose one or more sources:
-  - **Aggregated (EchoThread + TheirStack)** for combined discovery results
-  - **Jobs** for direct job-feed results
-  - **Reddit** for community-sourced opportunity posts
+### ClientWave Search
+- Open **Dashboard > Opportunities**
+- Use the **ClientWave Search** panel at the top of the page to discover new postings
 - Enter a custom query, or run with defaults to use your industry/location context
 
-Usage Example:
-- Click **Opportunity Search**
-- Keep only **Aggregated (EchoThread + TheirStack)** enabled
-- Search: `residential painting leads near me`
-- Review results and click **Save as Lead** on relevant opportunities
+### Manual Website Audit
+- Open **Dashboard > Opportunities**
+- Use the **Manual Website Audit** card to paste a company website URL
+- ClientWave fetches the homepage, scores it with a first-pass audit rubric, and saves the result as a dedicated `Website Audit` opportunity source so you can qualify it before any proposal work
 
-When using **Save as Lead**, ClientWave stores a normalized company website URL when available and includes both apply/result links in lead notes for follow-up context.
+Usage Example:
+- Open **Opportunities**
+- Paste `example.com` into **Manual Website Audit**
+- Click **Audit Website**
+- Review the new `Website Audit` record in the saved opportunities list, including score, tags, and audit notes
+- Open the saved record detail page to read the first-pass strengths and weaknesses summary
+
+### Website Search Campaigns
+- Open **Dashboard > Opportunities**
+- Use the **Automated Website Search** card to open **Website Search Campaigns**
+- Create a campaign with a name, industry, location, optional keywords, maximum domains, and the discovery-provider label you plan to use
+- Start or cancel the campaign from the list or detail page
+
+Usage Example:
+- Open **Website Search Campaigns**
+- Create `San Diego Plumbing Audit Targets`
+- Set **Industry** to `Plumber`
+- Set **Location** to `San Diego, CA`
+- Add keywords such as `emergency plumbing, drain cleaning`
+- Set **Maximum Domains** to `25`
+- Click **Create Campaign**
+- Review the campaign detail page to confirm the status, run timestamps, and candidate/audit progress counters
+
+Phase 2 only adds the dedicated campaign control plane. Discovery, validation, candidate queuing, and multi-page audits are intentionally separated and land in later phases.
+
+Usage Example:
+- Open **Opportunities**
+- Search: `residential painting leads near me`
+- Review results and click **Save Opportunity** on postings you want to track
+- Manage saved records directly in the list below the search panel
+
+ClientWave Search save requests normalize company website values automatically, so plain domains like `example.com` are accepted and stored as full URLs.
+
+Saved opportunities now live in a dedicated list where you can filter by status, source, remote/on-site expectation, compensation range, posted/found dates, and score. Quick actions let you update status, add notes, open the source, jump into detail view, or delete stale records without touching the traditional leads pipeline.
 
 ### Bulk Actions
 - Update multiple opportunities simultaneously

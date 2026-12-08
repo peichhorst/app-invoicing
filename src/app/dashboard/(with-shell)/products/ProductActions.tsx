@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, Trash2 } from 'lucide-react';
+import { Eye, Pencil, Trash2 } from 'lucide-react';
 import { ConfirmationModal } from '@/components/ui/ConfirmationModal';
 
 const actionButtonClasses =
@@ -43,6 +43,9 @@ export function ProductActions({ id, slug }: ProductActionsProps) {
   return (
     <>
       <div className="flex items-center justify-end gap-2">
+        <Link href={`/dashboard/products/${encodeURIComponent(slug)}/edit`} className={actionButtonClasses} title="Edit product" aria-label="Edit product">
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </Link>
         <Link
           href={`/dashboard/products/${slug}`}
           className={actionButtonClasses}

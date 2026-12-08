@@ -1,8 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { Prisma, InvoiceStatus } from '@prisma/client';
 
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/prisma', () => {
+  const prisma = {
     invoice: {
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -10,8 +10,9 @@ vi.mock('@/lib/prisma', () => ({
     payment: {
       aggregate: vi.fn(),
     },
-  },
-}));
+  };
+  return { prisma, default: prisma };
+});
 
 import { prisma } from '@/lib/prisma';
 import { reconcileInvoiceStatus } from '@/lib/payments';
@@ -55,7 +56,7 @@ describe('reconcileInvoiceStatus', () => {
   });
 
   it('marks invoice as OVERDUE when dueDate has passed and nothing paid', async () => {
-    const overdueInvoice = { ...baseInvoice, dueDate: new Date(Date.now() - 1000 * 60) };
+    const overdueInvoice = { ...baseInvoice, dueDate: new Date(Date.now() - 1000 * 60 * 60 * 48) };
     mockAggregate(0);
     (prisma.invoice.findUnique as any).mockResolvedValue(overdueInvoice);
     await reconcileInvoiceStatus(overdueInvoice.id);
@@ -105,4 +106,11 @@ describe('reconcileInvoiceStatus', () => {
       }),
     );
   });
+});
+
+it('reconciles within the supplied transaction and honors the chosen paid date', async () => {
+ const chosen = new Date('2026-11-20T20:00:00Z');
+ const tx = {invoice:{findUnique:vi.fn().mockResolvedValue({id:'inv',total:100,amountPaid:0,status:'OPEN',paidAt:null}),update:vi.fn().mockResolvedValue({id:'inv',status:'PAID',paidAt:chosen})},payment:{aggregate:vi.fn().mockResolvedValue({_sum:{amount:100,refundedAmount:0}})}};
+ await reconcileInvoiceStatus('inv',tx as any,chosen);
+ expect(tx.invoice.update).toHaveBeenCalledWith({where:{id:'inv'},data:expect.objectContaining({status:'PAID',paidAt:chosen,amountPaid:100})});
 });

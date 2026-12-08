@@ -1,0 +1,14 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+import {NextRequest} from 'next/server';
+const state=vi.hoisted(()=>({current:vi.fn(),find:vi.fn(),update:vi.fn(),create:vi.fn(),link:vi.fn()}));
+vi.mock('@/lib/auth',()=>({getCurrentUser:state.current}));
+vi.mock('@/lib/prisma',()=>({prisma:{user:{findUnique:state.find,update:state.update}}}));
+vi.mock('@/lib/stripe-connect',()=>({stripeConnect:{accounts:{create:state.create,createLoginLink:state.link}}}));
+import {POST} from '@/app/api/users/onboard/route';
+const request=(body:object={userId:'self',email:'supplied@example.invalid'})=>new NextRequest('https://example.invalid/api/users/onboard',{method:'POST',body:JSON.stringify(body)});
+beforeEach(()=>{vi.clearAllMocks();state.current.mockResolvedValue({id:'self',isConfirmed:true});state.find.mockResolvedValue({id:'self',email:'verified@example.invalid',stripeAccountId:null});state.create.mockResolvedValue({id:'acct_new'});state.link.mockResolvedValue({url:'https://connect.stripe.example.invalid/setup'});});
+it.each([null,{id:'self',isConfirmed:false}])('rejects unauthenticated or unconfirmed callers before database or Stripe access',async(user)=>{state.current.mockResolvedValue(user);expect((await POST(request())).status).toBe(401);expect(state.find).not.toHaveBeenCalled();expect(state.create).not.toHaveBeenCalled();expect(state.link).not.toHaveBeenCalled();});
+it('rejects attempts to onboard another account, including by a Superadmin',async()=>{state.current.mockResolvedValue({id:'self',role:'SUPERADMIN',isConfirmed:true});expect((await POST(request({userId:'other',email:'other@example.invalid'}))).status).toBe(403);expect(state.find).not.toHaveBeenCalled();expect(state.create).not.toHaveBeenCalled();expect(state.link).not.toHaveBeenCalled();});
+it('creates only the signed-in user account using their saved email',async()=>{const response=await POST(request());expect(response.status).toBe(200);expect(state.find).toHaveBeenCalledWith({where:{id:'self'}});expect(state.create).toHaveBeenCalledWith(expect.objectContaining({email:'verified@example.invalid'}));expect(state.update).toHaveBeenCalledWith({where:{id:'self'},data:{stripeAccountId:'acct_new',stripeCustomerId:'acct_new'}});expect(state.link).toHaveBeenCalledWith('acct_new');});
+it('reuses the signed-in user existing Stripe account',async()=>{state.find.mockResolvedValue({id:'self',email:'verified@example.invalid',stripeAccountId:'acct_existing'});expect((await POST(request())).status).toBe(200);expect(state.create).not.toHaveBeenCalled();expect(state.link).toHaveBeenCalledWith('acct_existing');});
+it('retains required-field validation without invoking Stripe',async()=>{expect((await POST(request({userId:'self'}))).status).toBe(400);expect(state.create).not.toHaveBeenCalled();});

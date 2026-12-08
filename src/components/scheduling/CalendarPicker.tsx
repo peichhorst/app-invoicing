@@ -5,7 +5,7 @@ import { useCallback, useMemo, type MouseEvent } from "react";
 
 type CalendarPickerProps = {
   availableDates: string[];
-  selectedDate: string | Date | undefined; // ISO string or Date
+  selectedDate: string | Date | undefined;
   onSelect: (iso: string | undefined) => void;
   visibleMonth?: Date;
   onMonthChange?: (month: Date | undefined) => void;
@@ -14,6 +14,12 @@ type CalendarPickerProps = {
   timeZone?: string;
   allowBookedOutSelection?: boolean;
 };
+
+const pad = (value: number) => value.toString().padStart(2, "0");
+const toLocalDateKey = (date: Date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const toUtcDateKey = (date: Date) =>
+  `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 
 function CalendarNavigation({
   onPreviousClick,
@@ -48,15 +54,15 @@ function CalendarNavigation({
 
   return (
     <div className={rootClassName} style={style}>
-        <button
-          type="button"
-          onClick={handlePreviousClick}
-          disabled={!previousMonth}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 bg-white shadow-sm transition hover:bg-zinc-100 focus-visible:border-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 text-zinc-700"
-          aria-label={labels.labelPrevious(previousMonth)}
-        >
-          {"\u2190"}
-        </button>
+      <button
+        type="button"
+        onClick={handlePreviousClick}
+        disabled={!previousMonth}
+        className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 bg-white shadow-sm transition hover:bg-zinc-100 focus-visible:border-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 text-zinc-700"
+        aria-label={labels.labelPrevious(previousMonth)}
+      >
+        {"\u2190"}
+      </button>
       <h2 className="text-lg font-semibold text-center flex-1 text-slate-900">
         {currentMonth.toLocaleString("default", { month: "long", year: "numeric" })}
       </h2>
@@ -84,7 +90,10 @@ export default function CalendarPicker({
   timeZone = "UTC",
   allowBookedOutSelection = false,
 }: CalendarPickerProps) {
-  // Loading guard: only render calendar if data is loaded
+  void allowUnavailableSelection;
+  void allowBookedOutSelection;
+  void timeZone;
+
   const isLoaded = Array.isArray(availableDates) && Array.isArray(bookedOutDates) && availableDates.length > 0;
 
   if (!isLoaded) {
@@ -94,89 +103,58 @@ export default function CalendarPicker({
       </div>
     );
   }
-  // DEBUG: Log available, booked out, and selected dates, and computed availableSet
-  // Place this log after all hooks and variable initializations
+
   const availableSet = useMemo(() => {
     const set = new Set<string>();
     const bookedSet = new Set(bookedOutDates ?? []);
     availableDates.forEach((dateStr) => {
-      // Always treat dateStr as UTC
       if (bookedSet.has(dateStr)) return;
       set.add(dateStr);
     });
     return set;
   }, [availableDates, bookedOutDates]);
 
-  const bookedOutDateObjects = useMemo(
-    () =>
-      (bookedOutDates ?? []).map((dateStr) => {
-        const [year, month, day] = dateStr.split("-").map(Number);
-        // Always construct as UTC
-        return new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
-      }),
-    [bookedOutDates],
-  );
-
   const bookedOutSet = useMemo(() => new Set(bookedOutDates ?? []), [bookedOutDates]);
 
-  // Get current visible month (default to today if not set)
-  const currentMonth = visibleMonth || new Date(); // Get current visible month (default to today if not set)
-  const monthStr = currentMonth.toISOString().slice(0, 7); // YYYY-MM
-  const availableCount = Array.from(availableSet).filter(date => date.startsWith(monthStr)).length; // Count available dates
-  const bookedCount = Array.from(bookedOutSet).filter(date => date.startsWith(monthStr)).length; // Count booked out dates
+  const knownDateKeys = useMemo(() => {
+    const keys = new Set<string>();
+    availableSet.forEach((key) => keys.add(key));
+    bookedOutSet.forEach((key) => keys.add(key));
+    return keys;
+  }, [availableSet, bookedOutSet]);
 
-  setTimeout(() => {
-    console.log('📅 CalendarPicker debug:', {
-      availableDates,
-      bookedOutDates,
-      selectedDate,
-      visibleMonth,
-      timeZone,
-      availableSet: Array.from(availableSet),
-      bookedOutSet: Array.from(bookedOutSet),
-    });
-  }, 0);
-
-  const dateFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat("en-CA", {
-        timeZone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }),
-    [timeZone],
-  );
-
-  const todayKey = useMemo(() => dateFormatter.format(new Date()), [dateFormatter]);
-
-  const formatAsIso = useCallback(
-    (date: Date | undefined) => {
+  const resolveDateKey = useCallback(
+    (date: Date | undefined): string => {
       if (!date) return "";
-      return dateFormatter.format(date);
+      const localKey = toLocalDateKey(date);
+      const utcKey = toUtcDateKey(date);
+      if (localKey === utcKey) return localKey;
+      if (knownDateKeys.has(localKey) && !knownDateKeys.has(utcKey)) return localKey;
+      if (knownDateKeys.has(utcKey) && !knownDateKeys.has(localKey)) return utcKey;
+      return localKey;
     },
-    [dateFormatter],
+    [knownDateKeys],
   );
 
   const selectedIso = useMemo(() => {
     if (!selectedDate) return "";
     if (typeof selectedDate === "string") return selectedDate;
-    return formatAsIso(selectedDate);
-  }, [selectedDate, formatAsIso]);
+    return resolveDateKey(selectedDate);
+  }, [resolveDateKey, selectedDate]);
+
+  const currentMonth = visibleMonth || new Date();
 
   return (
     <div className="w-full rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm">
-     
       <DayPicker
         components={{ Nav: CalendarNavigation }}
         mode="single"
         month={visibleMonth}
         selected={(() => {
           if (!selectedDate) return undefined;
-          if (typeof selectedDate === 'string') {
-            const [year, month, day] = selectedDate.split('-').map(Number);
-            // Always construct as UTC
-            return new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
+          if (typeof selectedDate === "string") {
+            const [year, month, day] = selectedDate.split("-").map(Number);
+            return new Date(year, month - 1, day, 12, 0, 0, 0);
           }
           return selectedDate;
         })()}
@@ -187,30 +165,31 @@ export default function CalendarPicker({
             onSelect(undefined);
             return;
           }
-          const hostIso = dateFormatter.format(date);
-          onSelect(hostIso);
+          onSelect(resolveDateKey(date));
         }}
-        disabled={() => false} // All days clickable
+        disabled={() => false}
         modifiers={{
           bookedOut: (date) => {
-            const iso = formatAsIso(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0)));
-            const inMonth = date.getUTCFullYear() === currentMonth.getUTCFullYear() && date.getUTCMonth() === currentMonth.getUTCMonth();
+            const iso = resolveDateKey(date);
+            const inMonth =
+              date.getFullYear() === currentMonth.getFullYear() && date.getMonth() === currentMonth.getMonth();
             return bookedOutSet.has(iso) && inMonth;
           },
           available: (date) => {
-            const iso = formatAsIso(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0)));
-            const inMonth = date.getUTCFullYear() === currentMonth.getUTCFullYear() && date.getUTCMonth() === currentMonth.getUTCMonth();
+            const iso = resolveDateKey(date);
+            const inMonth =
+              date.getFullYear() === currentMonth.getFullYear() && date.getMonth() === currentMonth.getMonth();
             return availableSet.has(iso) && !bookedOutSet.has(iso) && inMonth && iso !== selectedIso;
           },
           unavailable: (date) => {
-            const iso = formatAsIso(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0, 0)));
-            const inMonth = date.getUTCFullYear() === currentMonth.getUTCFullYear() && date.getUTCMonth() === currentMonth.getUTCMonth();
+            const iso = resolveDateKey(date);
+            const inMonth =
+              date.getFullYear() === currentMonth.getFullYear() && date.getMonth() === currentMonth.getMonth();
             return !availableSet.has(iso) && !bookedOutSet.has(iso) && inMonth;
           },
         }}
         modifiersClassNames={{
-          bookedOut:
-            "!bg-rose-100 !text-rose-700 font-semibold booked-out-day",
+          bookedOut: "!bg-rose-100 !text-rose-700 font-semibold booked-out-day",
           available: "!bg-green-100 available-day",
           unavailable: "!bg-white !text-zinc-400 cursor-not-allowed unavailable-day",
           outside:

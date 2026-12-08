@@ -1,3 +1,7 @@
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
+import { BulkRecordSelection, BulkSelectionToolbar, BulkSelectAll, BulkSelectRecord } from '@/components/BulkRecordSelection';
 // src/app/dashboard/clients/page.tsx
 import Link from 'next/link';
 import { Download, Eye, LogIn, Pencil, Plus, Users } from 'lucide-react';
@@ -28,7 +32,7 @@ export default async function Page({ searchParams }: PageProps) {
   const companyId = user.companyId ?? undefined;
   const hasCompany = !!companyId;
   const plan = await describePlan(user);
-  const isPro = plan.planTier === 'PRO' || plan.planTier === 'PRO_TRIAL';
+  const isPro = plan.effectiveTier === 'PRO';
 
   const resolvedSearchParams = searchParams ? await Promise.resolve(searchParams) : undefined;
   const scopeValue = isOwnerOrAdmin
@@ -85,16 +89,18 @@ export default async function Page({ searchParams }: PageProps) {
     },
   });
 
-  const myClients = clients.filter((client) => client.assignedToId === user.id);
-  const teamClients = clients.filter((client) => client.assignedToId !== user.id);
+  const range = queryWindow(clients.length, await searchParams);
+  const visibleRows = clients.slice(range.start, range.end);
+  const myClients = visibleRows.filter((client) => client.assignedToId === user.id);
+  const teamClients = visibleRows.filter((client) => client.assignedToId !== user.id);
   const groupedClients =
     scopeValue === 'all'
       ? [
           { label: 'My Clients', clients: myClients, highlight: true },
           { label: 'Team Clients', clients: teamClients, highlight: false },
         ].filter((section) => section.clients.length > 0)
-      : [{ label: 'My Clients', clients, highlight: true }];
-  const columnCount = isOwnerOrAdmin ? 8 : 7;
+      : [{ label: 'My Clients', clients: visibleRows, highlight: true }];
+  const columnCount = isOwnerOrAdmin ? 7 : 6;
 
   const assignableUsers = isOwnerOrAdmin
     ? await prisma.user.findMany({
@@ -168,6 +174,7 @@ export default async function Page({ searchParams }: PageProps) {
   const canImportCsv = isPro || (slotsRemaining ?? 0) > 0 || !hasCompany;
 
   return (
+    <BulkRecordSelection key={`${scopeValue}:${visibleRows.map((client) => client.id).join(',')}`} kind="clients" records={visibleRows.map((client) => ({ id: client.id, name: getDisplayName(client) }))}>
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -200,6 +207,8 @@ export default async function Page({ searchParams }: PageProps) {
         )}
         </div>
 
+      <BulkSelectionToolbar />
+
         {clients.length === 0 ? (
           <div className="rounded-lg border-2 border-dashed border-zinc-200 bg-white p-12 text-center">
             <Users className="mx-auto h-12 w-12 text-zinc-400" />
@@ -227,6 +236,7 @@ export default async function Page({ searchParams }: PageProps) {
                       const c = client as any;
                       return (
                         <div key={client.id} className="rounded-lg border bg-white p-4 shadow-sm">
+                          <div className="mb-3"><BulkSelectRecord id={client.id} name={getDisplayName(client)} /></div>
                           <div className="flex justify-between items-start mb-3">
                             <div>
                               <p className="font-medium text-gray-900">{getDisplayName(client)}</p>
@@ -303,7 +313,6 @@ export default async function Page({ searchParams }: PageProps) {
                             <DeleteClientButton
                               clientId={client.id}
                               clientName={client.companyName || client.contactName || 'this client'}
-                              disabled={c._count?.invoices > 0}
                             />
                           </div>
                         </div>
@@ -316,10 +325,11 @@ export default async function Page({ searchParams }: PageProps) {
 
             {/* Desktop Table View */}
             <div className="hidden md:block overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
-              <div className="relative max-h-[70vh] overflow-x-auto overflow-y-auto">
-                <table className="w-full min-w-[700px] divide-y divide-zinc-200">
+              <div className="min-w-0">
+                <RecordTable columns={['Select','Name','Status','Invoices','Source',...(isOwnerOrAdmin ? ['Assigned To'] : []),'Actions']} optional={['Source']} className="w-full divide-y divide-zinc-200">
                   <thead className="sticky top-0 z-10 bg-zinc-50">
                     <tr className="divide-x divide-zinc-200">
+                      <th className="w-12 px-4 py-3"><BulkSelectAll /></th>
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-zinc-500">
                         <div className="flex items-center gap-2">
                           Name
@@ -329,8 +339,6 @@ export default async function Page({ searchParams }: PageProps) {
                           </div>
                         </div>
                       </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Email</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Phone</th>
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Status</th>
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Invoices</th>
                       <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">Source</th>
@@ -355,6 +363,7 @@ export default async function Page({ searchParams }: PageProps) {
                         )}
                         {group.clients.map((client) => (
                           <tr key={client.id} className="hover:bg-gray-50 divide-x divide-gray-200">
+                            <td className="px-4 py-4"><BulkSelectRecord id={client.id} name={getDisplayName(client)} /></td>
                             <td className="px-6 py-4">
                               <div className="flex flex-col gap-1">
                                 <span className="font-semibold text-zinc-900">{getDisplayName(client)}</span>
@@ -362,28 +371,9 @@ export default async function Page({ searchParams }: PageProps) {
                                   <span className="text-xs text-zinc-500">{getSubLine(client)}</span>
                                 )}
                               </div>
+                              {client.email && <a className="block break-all text-sm" href={`mailto:${client.email}`}>{client.email}</a>}
+                              {client.phone && <a className="block text-sm" href={`tel:${client.phone}`}>{client.phone}</a>}
                             </td>
-                            <td className="px-6 py-4 text-zinc-700">
-                              {client.email ? (
-                                <a className="text-brand-primary-600 hover:underline" href={`mailto:${client.email}`}>
-                                  {client.email}
-                                </a>
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                              <td className="px-6 py-4 text-zinc-700">
-                                {client.phone ? (
-                                  <a
-                                    className="text-brand-primary-600 hover:underline whitespace-nowrap"
-                                    href={`tel:${client.phone}`}
-                                  >
-                                    {client.phone}
-                                  </a>
-                                ) : (
-                                  '—'
-                                )}
-                              </td>
                             <td className="px-6 py-4">
                               {(() => {
                                 const [statusLabel, statusClasses] = getStatusBadge(client);
@@ -416,7 +406,7 @@ export default async function Page({ searchParams }: PageProps) {
                                 >
                                   <Eye className="h-4 w-4" aria-hidden="true" />
                                 </Link>
-                                {isOwner && (
+                                <details><summary>More actions</summary><div className="flex flex-wrap gap-2 py-2">{isOwner && (
                                   <Link
                                     href={`/portal?clientId=${client.id}&impersonate=1`}
                                     className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
@@ -436,8 +426,7 @@ export default async function Page({ searchParams }: PageProps) {
                                 <DeleteClientButton
                                   clientId={client.id}
                                   clientName={client.companyName || client.contactName || 'this client'}
-                                  disabled={(client as any)._count?.invoices > 0}
-                                />
+                                /></div></details>
                               </div>
                             </td>
                           </tr>
@@ -445,7 +434,7 @@ export default async function Page({ searchParams }: PageProps) {
                       </Fragment>
                     ))}
                   </tbody>
-                </table>
+                </RecordTable>
               </div>
             </div>
 
@@ -479,6 +468,8 @@ export default async function Page({ searchParams }: PageProps) {
           </>
         )}
         <ClientsCsvTools slotsRemaining={slotsRemaining} canImport={canImportCsv} />
-      </div>
+        <QueryPagination range={range} />
+    </div>
+    </BulkRecordSelection>
   );
 }

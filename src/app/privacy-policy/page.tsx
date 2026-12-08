@@ -160,7 +160,7 @@ export default function PrivacyPolicyPage() {
               </p>
               <p className="text-gray-700 mt-2">
                 <strong>Email:</strong> privacy@clientwave.app<br />
-                <strong>Website:</strong> https://www.clientwave.app
+                <strong>Website:</strong> https://clientwave.app
               </p>
             </section>
 

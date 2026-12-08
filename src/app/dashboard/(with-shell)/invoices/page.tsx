@@ -1,31 +1,41 @@
-﻿// src/app/dashboard/invoices/page.tsx
+import { RecordTable } from '@/components/lists/RecordTable';
+import { queryWindow, type ListQuery } from '@/lib/list-pagination';
+import { QueryPagination } from '@/components/lists/ListPagination';
+// src/app/dashboard/invoices/page.tsx
 import Link from 'next/link';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { Download, Eye, Pencil, FileText, Plus, ArrowUpRight } from 'lucide-react';
 import { MarkInvoicePaidButton } from './MarkInvoicePaidButton';
 import { DeleteInvoiceButton } from './DeleteInvoiceButton';
+import { DeleteAllInvoicesButton } from './DeleteAllInvoicesButton';
 import { RefundInvoiceButton } from './RefundInvoiceButton';
 import { MarkInvoiceRefundedButton } from './MarkInvoiceRefundedButton';
+import { UnvoidInvoiceButton } from './UnvoidInvoiceButton';
 import InvoiceReportsLiveSummary from '@/components/InvoiceReportsLiveSummary';
 import { ResendButton } from '@/components/ResendButton';
+import InvoicePaidDateEditor from '@/components/invoices/InvoicePaidDateEditor';
 import InvoiceFilterSelect from './InvoiceFilterSelect';
 import { Suspense } from 'react';
 import UserFilterSelect from './UserFilterSelect';
 import { InvoiceStatus } from '@prisma/client';
-import Image from 'next/image';
+import { PaidInvoiceBadge } from '@/components/invoices/PaidInvoiceBadge';
+import { generateUniqueShortCode } from '@/lib/shortcodes';
+import { getInvoiceDisplayTotals } from '@/lib/invoice-display';
+import { getInvoiceStatusLabel, getLatestSettledPayment, hasInvoiceBeenSent } from '@/lib/invoice-status';
 
 export const dynamic = 'force-dynamic';
 
 type PageProps = {
-  searchParams?: Promise<{ filter?: string | string[], user?: string | string[] }>;
+  searchParams?: Promise<ListQuery & { filter?: string | string[], user?: string | string[] }>;
 };
 
 const FILTER_OPTIONS = [
   { key: 'all', label: 'All invoices' },
   { key: 'paid', label: 'Paid invoices' },
-  { key: 'sent', label: 'Unpaid invoices' },
+  { key: 'sent', label: 'Open invoices' },
   { key: 'recurring', label: 'Recurring invoices' },
+  { key: 'voided', label: 'Voided invoices' },
 ];
 
 // Helper to fetch team members for the user
@@ -39,29 +49,9 @@ async function getTeamMembers(companyId: string) {
 
 const getStatusesForFilter = (filter: string): InvoiceStatus[] | null => {
   if (filter === 'paid') return ['PAID'] as InvoiceStatus[];
+  if (filter === 'voided') return ['VOID'] as InvoiceStatus[];
   if (filter === 'sent')
     return ['OPEN', 'UNPAID', 'VIEWED', 'SIGNED', 'COMPLETED', 'OVERDUE'] as InvoiceStatus[];
-  return null;
-};
-
-const getPaymentProvider = (
-  payments: Array<{ provider: string; status: string }>,
-): 'stripe' | 'manual' | null => {
-  const primary = payments.find((payment) =>
-    ['succeeded', 'partially_refunded', 'refunded'].includes(payment.status),
-  );
-  if (!primary) return null;
-  if (primary.provider === 'stripe') return 'stripe';
-  if (primary.provider === 'manual') return 'manual';
-  return null;
-};
-
-const getPaymentSourceLabel = (
-  payments: Array<{ provider: string; status: string }>,
-): string | null => {
-  const provider = getPaymentProvider(payments);
-  if (provider === 'stripe') return 'Paid Online';
-  if (provider === 'manual') return 'Marked Paid';
   return null;
 };
 
@@ -109,10 +99,10 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
           }
         : { userId: user.id }),
       ...(appliedFilter === 'recurring'
-        ? { recurring: true }
+        ? { recurring: true, status: { not: InvoiceStatus.VOID } }
         : statuses
         ? { status: { in: statuses } }
-        : {}),
+        : { status: { not: InvoiceStatus.VOID } }),
     },
     include: {
       client: true,
@@ -122,8 +112,9 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
         select: {
           provider: true,
           status: true,
+          metadata: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       },
     },
     orderBy:
@@ -132,7 +123,35 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
         : [{ createdAt: 'desc' }],
   });
 
+  const missingShortCodeInvoices = invoices.filter(
+    (invoice) => invoice.status !== InvoiceStatus.VOID && !invoice.shortCode
+  );
 
+  if (missingShortCodeInvoices.length > 0) {
+    const assignedShortCodes = await Promise.all(
+      missingShortCodeInvoices.map(async (invoice) => {
+        const shortCode = await generateUniqueShortCode(prisma);
+        const updated = await prisma.invoice.update({
+          where: { id: invoice.id },
+          data: { shortCode },
+          select: { id: true, shortCode: true },
+        });
+        return updated;
+      })
+    );
+
+    const shortCodeMap = new Map(assignedShortCodes.map((invoice) => [invoice.id, invoice.shortCode]));
+    for (const invoice of invoices) {
+      const assignedShortCode = shortCodeMap.get(invoice.id);
+      if (assignedShortCode) {
+        invoice.shortCode = assignedShortCode;
+      }
+    }
+  }
+
+
+  const range = queryWindow(invoices.length, await searchParams);
+  const visibleRows = invoices.slice(range.start, range.end);
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -140,7 +159,8 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
           <h1 className="text-3xl font-semibold text-gray-900">Invoices</h1>
           <p className="text-sm text-gray-500">Track, send, and download your invoices.</p>
         </div>
-        <div className="sm:ml-auto">
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          <DeleteAllInvoicesButton scopeLabel={isOwnerOrAdmin && companyId ? "your company" : "your account"} />
           <Link
             href="/dashboard/invoices/new"
             className="inline-flex items-center gap-2 rounded-lg border border-brand-primary-300 bg-brand-primary-600 px-4 py-3 text-sm font-semibold text-[var(--color-brand-contrast)] shadow-sm transition hover:border-brand-primary-600 hover:bg-brand-primary-700 hover:text-[var(--color-brand-contrast)]"
@@ -152,7 +172,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
       </div>
 
       {/* Live-updating invoice summary */}
-      <InvoiceReportsLiveSummary />
+      <InvoiceReportsLiveSummary companyId={companyId} />
       <div className="flex flex-wrap items-center gap-3">
         <InvoiceFilterSelect options={FILTER_OPTIONS} current={appliedFilter} />
         {showUserFilter && (
@@ -183,15 +203,8 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
           <>
             {/* Mobile card view */}
             <div className="space-y-4 md:hidden">
-              {invoices.map((invoice) => {
-                const subtotal = invoice.items.reduce((sum: number, item: any) => {
-                  const quantity = Number(item.quantity) || 0;
-                  const unitPrice = Number(item.unitPrice) || 0;
-                  return sum + unitPrice * quantity;
-                }, 0);
-                const taxRate = Number(invoice.taxRate) || 0;
-                const tax = subtotal * (taxRate / 100);
-                const total = subtotal + tax;
+              {visibleRows.map((invoice) => {
+                const total = getInvoiceDisplayTotals(invoice).total;
                 const totalLabel = total.toLocaleString('en-US', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
@@ -203,8 +216,10 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                 const canIssueRefund =
                   invoice.status === InvoiceStatus.PAID ||
                   invoice.status === InvoiceStatus.PARTIALLY_REFUNDED;
-                const paymentSourceLabel = getPaymentSourceLabel(invoice.payments);
-                const paymentProvider = getPaymentProvider(invoice.payments);
+
+                const paymentProvider = getLatestSettledPayment(invoice.payments)?.provider;
+                const isVoided = invoice.status === InvoiceStatus.VOID;
+                const hasBeenSent = hasInvoiceBeenSent(invoice.sentCount);
                 const showIssueRefund = canIssueRefund && paymentProvider === 'stripe';
                 const showMarkRefunded =
                   canIssueRefund && paymentProvider === 'manual' && invoice.status !== InvoiceStatus.REFUNDED;
@@ -221,69 +236,78 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                       <span className="text-lg font-bold">${totalLabel}</span>
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs text-gray-500 mb-3">
-                      <span>
-                        {invoice.status === 'OPEN' || invoice.status === 'UNPAID'
-                          ? 'Unpaid'
-                          : invoice.status}
-                        {invoice.status === 'PAID' && invoice.paidAt
-                          ? ` • Paid on ${new Date(invoice.paidAt).toLocaleDateString()}${paymentSourceLabel ? ` • ${paymentSourceLabel}` : ''}`
-                          : invoice.status === 'OPEN' || invoice.status === 'UNPAID'
-                          ? ` • ${invoice.sentCount && invoice.sentCount > 0 ? `Sent: ${invoice.sentCount}` : 'Not Sent'}`
-                          : ''}
-                      </span>
+                      {invoice.status === 'PAID' ? (
+                        <div className="flex flex-col items-start gap-1">
+                          <PaidInvoiceBadge payments={invoice.payments} />
+                          <InvoicePaidDateEditor
+                            invoiceId={invoice.id}
+                            editable={paymentProvider === 'manual'}
+                            initialPaidAt={invoice.paidAt?.toISOString() ?? null}
+                          />
+                        </div>
+                      ) : <span>{getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments)}</span>}
                       {isRecurring && <span>â€¢ Recurring</span>}
                       <span>â€¢ Due {dueDateLabel}</span>
                     </div>
                     <div className="flex flex-col gap-3">
-                      <MarkInvoicePaidButton
-                        invoiceId={invoice.id}
-                        invoiceNumber={invoice.invoiceNumber || undefined}
-                        clientName={invoice.client?.companyName || invoice.client?.contactName || undefined}
-                        status={invoice.status}
-                        variant="button"
-                      />
-                      {showIssueRefund && <RefundInvoiceButton invoiceId={invoice.id} />}
-                      {showMarkRefunded && (
-                        <MarkInvoiceRefundedButton invoiceId={invoice.id} status={invoice.status} variant="button" />
+                      {isVoided ? (
+                        <>
+                          <UnvoidInvoiceButton invoiceId={invoice.id} variant="button" />
+                          <DeleteInvoiceButton invoiceId={invoice.id} />
+                        </>
+                      ) : (
+                        <>
+                          <MarkInvoicePaidButton
+                            invoiceId={invoice.id}
+                            invoiceNumber={invoice.invoiceNumber || undefined}
+                            clientName={invoice.client?.companyName || invoice.client?.contactName || undefined}
+                            status={invoice.status}
+                            variant="button"
+                          />
+                          {showIssueRefund && <RefundInvoiceButton invoiceId={invoice.id} />}
+                          {showMarkRefunded && (
+                            <MarkInvoiceRefundedButton invoiceId={invoice.id} status={invoice.status} variant="button" />
+                          )}
+                          <div className="flex flex-wrap gap-2">
+                            <Link
+                              href={`/dashboard/invoices/new?edit=${invoice.id}`}
+                              className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white px-3 py-2 text-sm text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                            >
+                              <Pencil className="h-4 w-4" aria-hidden="true" />
+                              <span className="ml-1">Edit</span>
+                            </Link>
+                            <Link
+                              href={`/dashboard/invoices/${invoice.id}`}
+                              className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white px-3 py-2 text-sm text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                            >
+                              <Eye className="h-4 w-4" aria-hidden="true" />
+                              <span className="ml-1">View</span>
+                            </Link>
+                            <Link
+                              href={`/dashboard/invoices/${invoice.id}/pdf`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white px-3 py-2 text-sm text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                            >
+                              <FileText className="h-4 w-4" aria-hidden="true" />
+                              <span className="ml-1">PDF</span>
+                            </Link>
+                            {invoice.shortCode && (
+                              <Link
+                                href={`/p/${invoice.shortCode}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100"
+                              >
+                                <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                                <span>Public</span>
+                              </Link>
+                            )}
+                            <ResendButton invoiceId={invoice.id} hasBeenSent={hasBeenSent} />
+                            <DeleteInvoiceButton invoiceId={invoice.id} />
+                          </div>
+                        </>
                       )}
-                      <div className="flex flex-wrap gap-2">
-                        <Link
-                          href={`/dashboard/invoices/new?edit=${invoice.id}`}
-                          className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white px-3 py-2 text-sm text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                        >
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
-                          <span className="ml-1">Edit</span>
-                        </Link>
-                        <Link
-                          href={`/dashboard/invoices/${invoice.id}`}
-                          className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white px-3 py-2 text-sm text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                        >
-                          <Eye className="h-4 w-4" aria-hidden="true" />
-                          <span className="ml-1">View</span>
-                        </Link>
-                        <Link
-                          href={`/dashboard/invoices/${invoice.id}/pdf`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white px-3 py-2 text-sm text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                        >
-                          <FileText className="h-4 w-4" aria-hidden="true" />
-                          <span className="ml-1">PDF</span>
-                        </Link>
-                        {invoice.shortCode && (
-                          <Link
-                            href={`/p/${invoice.shortCode}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100"
-                          >
-                            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                            <span>Public</span>
-                          </Link>
-                        )}
-                        <ResendButton invoiceId={invoice.id} />
-                        <DeleteInvoiceButton invoiceId={invoice.id} />
-                      </div>
                     </div>
                   </div>
                 );
@@ -292,8 +316,8 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
 
             {/* Desktop table view */}
             <div className="hidden md:block rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="relative max-h-[70vh] overflow-x-auto overflow-y-auto">
-                <table className="w-full min-w-[720px] divide-y divide-gray-200">
+              <div className="min-w-0">
+                <RecordTable columns={['Invoice','Client','Amount','Status',...(isOwnerOrAdmin ? ['User'] : []),'Type','Due Date','Actions']} optional={['User', 'Type']} className="w-full divide-y divide-zinc-200">
                   <thead className="sticky top-0 z-10 bg-gray-50">
                     <tr className="divide-x divide-gray-200">
                     <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
@@ -325,15 +349,8 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 bg-white">
-                  {invoices.map((invoice) => {
-                    const subtotal = invoice.items.reduce((sum: number, item: any) => {
-                      const quantity = Number(item.quantity) || 0;
-                      const unitPrice = Number(item.unitPrice) || 0;
-                      return sum + unitPrice * quantity;
-                    }, 0);
-                    const taxRate = Number(invoice.taxRate) || 0;
-                    const tax = subtotal * (taxRate / 100);
-                    const total = subtotal + tax;
+                  {visibleRows.map((invoice) => {
+                    const total = getInvoiceDisplayTotals(invoice).total;
                     const totalLabel = total.toLocaleString('en-US', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
@@ -342,14 +359,16 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                       ? new Date(invoice.dueDate).toLocaleDateString()
                       : 'No due date';
                     const isRecurring = Boolean(invoice.recurring);
-                    const paymentSourceLabel = getPaymentSourceLabel(invoice.payments);
-                    const paymentProvider = getPaymentProvider(invoice.payments);
+
+                    const paymentProvider = getLatestSettledPayment(invoice.payments)?.provider;
                     const canIssueRefund =
                       invoice.status === InvoiceStatus.PAID ||
                       invoice.status === InvoiceStatus.PARTIALLY_REFUNDED;
                     const showIssueRefund = canIssueRefund && paymentProvider === 'stripe';
                     const showMarkRefunded =
                       canIssueRefund && paymentProvider === 'manual' && invoice.status !== InvoiceStatus.REFUNDED;
+                    const isVoided = invoice.status === InvoiceStatus.VOID;
+                    const hasBeenSent = hasInvoiceBeenSent(invoice.sentCount);
 
                     return (
                       <tr key={invoice.id} className="hover:bg-gray-50 divide-x divide-gray-200">
@@ -362,7 +381,8 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${totalLabel}</td>
                         <td className="px-6 py-4 whitespace-nowrap text-center">
                           <div className="flex flex-col items-center gap-1">
-                            <span
+                            {invoice.status === 'PAID' ? <PaidInvoiceBadge payments={invoice.payments} /> : (
+<span
                             className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
                               invoice.status === 'PAID'
                                 ? 'bg-green-100 text-green-800'
@@ -384,7 +404,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                             }`}
                           >
                             {invoice.status === 'PAID'
-                              ? 'Paid'
+                              ? getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments)
                               : invoice.status === 'REFUNDED'
                               ? 'Refunded'
                               : invoice.status === 'PARTIALLY_REFUNDED'
@@ -393,35 +413,17 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                               ? 'Partially Paid'
                               : invoice.status === 'OVERDUE'
                               ? 'Overdue'
-                              : invoice.status === 'SIGNED' || invoice.status === 'COMPLETED'
-                              ? 'Contract'
-                              : invoice.status === 'OPEN' || invoice.status === 'UNPAID'
-                                ? `Unpaid${invoice.sentCount ? ` (${invoice.sentCount})` : ''}`
-                              : invoice.status === 'VIEWED'
-                              ? 'Viewed'
-                              : invoice.status === 'DRAFT'
-                              ? 'Draft'
-                              : invoice.status}
+                              : getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments)}
                             </span>
-                            {invoice.status === 'PAID' && invoice.paidAt && (
-                              <span className="text-xs text-zinc-500">
-                                Paid on {new Date(invoice.paidAt).toLocaleDateString()}
-                              </span>
                             )}
-                            {invoice.status === 'PAID' && paymentSourceLabel && (
-                              <span className="inline-flex items-center gap-1 text-xs text-zinc-500">
-                                {paymentProvider === 'stripe' && (
-                                  <Image
-                                    src="/stripe-logo.svg"
-                                    alt="Stripe"
-                                    width={12}
-                                    height={12}
-                                    className="h-3 w-3"
-                                  />
-                                )}
-                                {paymentSourceLabel}
-                              </span>
+                            {invoice.status === 'PAID' && (
+                              <InvoicePaidDateEditor
+                                invoiceId={invoice.id}
+                                editable={paymentProvider === 'manual'}
+                                initialPaidAt={invoice.paidAt?.toISOString() ?? null}
+                              />
                             )}
+
                           </div>
                         </td>
                         {isOwnerOrAdmin && (
@@ -437,69 +439,81 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-center">
                           <div className="flex flex-col items-center gap-2">
-                            <MarkInvoicePaidButton
-                              invoiceId={invoice.id}
-                              invoiceNumber={invoice.invoiceNumber || undefined}
-                              clientName={invoice.client?.companyName || invoice.client?.contactName || undefined}
-                              status={invoice.status}
-                              variant="link"
-                            />
-                            {showIssueRefund && (
-                              <RefundInvoiceButton invoiceId={invoice.id} />
-                            )}
-                            {showMarkRefunded && (
-                              <MarkInvoiceRefundedButton invoiceId={invoice.id} status={invoice.status} variant="link" />
-                            )}
-                            <div className="grid w-full max-w-[140px] grid-cols-2 gap-2 justify-items-center">
-                              <Link
-                                href={`/dashboard/invoices/new?edit=${invoice.id}`}
-                                className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                                title="Edit invoice"
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </Link>
-                              <Link
-                                href={`/dashboard/invoices/${invoice.id}`}
-                                className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                                title="View invoice"
-                              >
-                                <Eye className="h-4 w-4" aria-hidden="true" />
-                              </Link>
-                              <Link
-                                href={`/dashboard/invoices/${invoice.id}/pdf`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                                title="Download PDF"
-                              >
-                                <FileText className="h-4 w-4" aria-hidden="true" />
-                              </Link>
-                              <div className="inline-flex items-center justify-center">
-                                <ResendButton invoiceId={invoice.id} />
-                              </div>
-                              {invoice.shortCode && (
-                                <Link
-                                  href={`/p/${invoice.shortCode}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-2 text-emerald-700 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100"
-                                  title="View public invoice"
-                                >
-                                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                                  <span className="text-xs font-semibold">Public Invoice</span>
-                                </Link>
-                              )}
-                              <div className="col-span-2 flex justify-center">
+                            {isVoided ? (
+                              <>
+                                <UnvoidInvoiceButton invoiceId={invoice.id} />
                                 <DeleteInvoiceButton invoiceId={invoice.id} />
-                              </div>
-                            </div>
+                              </>
+                            ) : (
+                              <>
+                                <MarkInvoicePaidButton
+                                  invoiceId={invoice.id}
+                                  invoiceNumber={invoice.invoiceNumber || undefined}
+                                  clientName={invoice.client?.companyName || invoice.client?.contactName || undefined}
+                                  status={invoice.status}
+                                  variant="link"
+                                />
+                                {showIssueRefund && (
+                                  <RefundInvoiceButton invoiceId={invoice.id} />
+                                )}
+                                {showMarkRefunded && (
+                                  <MarkInvoiceRefundedButton invoiceId={invoice.id} status={invoice.status} variant="link" />
+                                )}
+                                <Link
+                                    href={`/dashboard/invoices/${invoice.id}`}
+                                    className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                                    title="View invoice"
+                                  >
+                                    <Eye className="h-4 w-4" aria-hidden="true" />
+                                  </Link>
+                                <details><summary className="text-sm">More actions</summary>
+                                <div className="grid w-full max-w-[140px] grid-cols-2 gap-2 justify-items-center">
+                                  <Link
+                                    href={`/dashboard/invoices/new?edit=${invoice.id}`}
+                                    className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                                    title="Edit invoice"
+                                  >
+                                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                                  </Link>
+                                  
+                                  <Link
+                                    href={`/dashboard/invoices/${invoice.id}/pdf`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                                    title="Download PDF"
+                                  >
+                                    <FileText className="h-4 w-4" aria-hidden="true" />
+                                  </Link>
+                                  <div className="inline-flex items-center justify-center">
+                                    <ResendButton invoiceId={invoice.id} hasBeenSent={hasBeenSent} />
+                                  </div>
+                                  {invoice.shortCode && (
+                                    <Link
+                                      href={`/p/${invoice.shortCode}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-2 text-emerald-700 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100"
+                                      title="View public invoice"
+                                    >
+                                      <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                                      <span className="text-xs font-semibold">Public Invoice</span>
+                                    </Link>
+                                  )}
+                                  <div className="col-span-2 flex justify-center">
+                                    <DeleteInvoiceButton invoiceId={invoice.id} />
+                                  </div>
+                                </div>
+                                </details>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
                     );
                   })}
                   </tbody>
-                </table>
+                </RecordTable>
               </div>
             </div>
 
@@ -516,6 +530,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
             </div>
             </>
           )}
+      <QueryPagination range={range} />
     </div>
   );
 }

@@ -1,23 +1,36 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Calendar, CheckCircle } from 'lucide-react';
 
 interface GoogleCalendarConnectProps {
   initialConnected: boolean;
   initialEmail?: string | null;
   userId: string;
+  embedded?: boolean;
+  connectLabel?: string;
+  onConnectionStateChange?: (connected: boolean) => void;
 }
 
 export function GoogleCalendarConnect({
   initialConnected,
   initialEmail,
-  userId,
+  embedded = false,
+  connectLabel = 'Connect Google Calendar',
+  onConnectionStateChange,
 }: GoogleCalendarConnectProps) {
   const [isConnected, setIsConnected] = useState(initialConnected);
   const [connectedEmail, setConnectedEmail] = useState(initialEmail);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsConnected(initialConnected);
+  }, [initialConnected]);
+
+  useEffect(() => {
+    setConnectedEmail(initialEmail);
+  }, [initialEmail]);
 
   const handleConnect = async () => {
     setIsLoading(true);
@@ -25,8 +38,6 @@ export function GoogleCalendarConnect({
 
     try {
       // Redirect to OAuth flow
-      // Pass userId via cookie or session
-      document.cookie = `userId=${userId}; path=/; max-age=600`; // 10 minutes
       window.location.href = '/api/auth/google/calendar';
     } catch (err) {
       setError('Failed to initiate connection');
@@ -45,9 +56,6 @@ export function GoogleCalendarConnect({
     try {
       const response = await fetch('/api/auth/google/calendar/disconnect', {
         method: 'DELETE',
-        headers: {
-          'x-user-id': userId,
-        },
       });
 
       if (!response.ok) {
@@ -56,6 +64,7 @@ export function GoogleCalendarConnect({
 
       setIsConnected(false);
       setConnectedEmail(null);
+      onConnectionStateChange?.(false);
     } catch (err) {
       setError('Failed to disconnect Google Calendar');
     } finally {
@@ -64,19 +73,19 @@ export function GoogleCalendarConnect({
   };
 
   return (
-    <div className="rounded-2xl border border-brand-primary-600 bg-white shadow-sm">
-      <h2 className="text-xl font-bold uppercase tracking-[0.3em] bg-brand-primary-600 text-[var(--color-brand-contrast)] rounded-t-2xl px-4 py-2 text-center">
-        Google Calendar Sync
-      </h2>
-      <div className="p-6">
+    <div className={embedded ? '' : 'rounded-2xl border border-brand-primary-600 bg-white shadow-sm'}>
+      {!embedded && (
+        <h2 className="text-xl font-bold uppercase tracking-[0.3em] bg-brand-primary-600 text-[var(--color-brand-contrast)] rounded-t-2xl px-4 py-2 text-center">
+          Google Calendar Sync
+        </h2>
+      )}
+      <div className={embedded ? '' : 'p-6'}>
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
           <div>
-            <p className="text-sm text-gray-500">
-              {isConnected
-                ? 'Your calendar is connected and syncing'
-                : 'Connect to sync bookings with your Google Calendar'}
-            </p>
+            {!isConnected && (
+              <p className="text-sm text-gray-500">Connect to sync bookings with your Google Calendar</p>
+            )}
             {isConnected && (
               <button
                 onClick={handleDisconnect}
@@ -137,7 +146,7 @@ export function GoogleCalendarConnect({
             className="flex items-center gap-2 rounded-md bg-brand-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-primary-700 disabled:opacity-50"
           >
             <Calendar className="h-4 w-4" />
-            {isLoading ? 'Connecting...' : 'Connect Google Calendar'}
+            {isLoading ? 'Connecting...' : connectLabel}
           </button>
         </div>
       )}

@@ -51,11 +51,13 @@ export default function CreateRecurringInvoicePage() {
   const config: DocumentEditorConfig = {
     type: 'recurring-invoice',
     title: 'Create Recurring Invoice',
-    subtitle: 'Select a client, add line items, and save your work as a recurring invoice.',
-    backHref: '/dashboard/invoices',
+    subtitle: 'Select a client, add line items, and either save without sending or send the first recurring invoice immediately.',
+    backHref: '/dashboard/recurring',
     alwaysRecurring: true,
+    upgradeHref: '/payment?mode=subscription',
     enableTax: true,
     onSubmit: async (values, status) => {
+      const shouldSendEmail = status === 'OPEN';
       const recurringInterval = values.recurringInterval ?? 'month';
       const recurringDayOfMonth =
         recurringInterval === 'week' || recurringInterval === 'day'
@@ -71,15 +73,17 @@ export default function CreateRecurringInvoicePage() {
 
       const payload = {
         ...values,
-        status,
+        status: status === 'DRAFT' ? 'OPEN' : status,
+        sendEmail: shouldSendEmail,
         recurring: true,
+        recurringFeeResponsibility: values.recurringFeeResponsibility ?? 'business_absorbs',
         recurringInterval,
         recurringDayOfMonth,
         recurringDayOfWeek,
         nextOccurrence,
       };
 
-      if (status === 'OPEN') {
+      if (shouldSendEmail) {
         const requestConfig = buildUnpaidInvoiceRequest({
           isEdit: false,
           editId: null,

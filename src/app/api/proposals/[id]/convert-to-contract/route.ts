@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { ensureLeadClient } from '@/services/lead-conversion';
 
 export async function POST(
   req: NextRequest,
@@ -17,7 +18,7 @@ export async function POST(
     // Get the proposal
     const proposal = await prisma.proposal.findUnique({
       where: { id },
-      include: { client: true },
+      include: { client: true, lead: true },
     });
 
     if (!proposal) {
@@ -47,24 +48,40 @@ export async function POST(
       );
     }
 
-    // Create contract from proposal
-    const contract = await prisma.contract.create({
-      data: {
-        proposalId: id,
-        userId: user.id,
-        clientId: proposal.clientId,
-        title: proposal.title,
-        terms: proposal.scope || proposal.description || 'Terms to be defined',
-        status: 'signed',
-        signedAt: proposal.signedAt,
-      },
+    const contract = await prisma.$transaction(async (tx) => {
+      let resolvedClientId = proposal.clientId;
+      if (!resolvedClientId) {
+        if (!proposal.leadId) {
+          throw new Error('Proposal is not linked to a lead or client');
+        }
+        const convertedClient = await ensureLeadClient(tx, proposal.leadId);
+        resolvedClientId = convertedClient.id;
+      }
+
+      await tx.proposal.update({
+        where: { id },
+        data: { clientId: resolvedClientId },
+      });
+
+      return tx.contract.create({
+        data: {
+          proposalId: id,
+          userId: user.id,
+          clientId: resolvedClientId,
+          title: proposal.title,
+          terms: proposal.scope || proposal.description || 'Terms to be defined',
+          status: 'signed',
+          signedAt: proposal.signedAt,
+        },
+      });
     });
 
     return NextResponse.json({ success: true, contractId: contract.id });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to convert to contract';
     console.error('Error converting proposal to contract:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to convert to contract' },
+      { error: message },
       { status: 500 }
     );
   }

@@ -3,7 +3,7 @@ import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { ProposalStatus } from '@prisma/client';
 import { clientVisibilityWhere } from '@/lib/client-scope';
-import { sendProposalEmail, sendProposalSentNotification } from '@/lib/email';
+import { sendProposalEmail } from '@/lib/email';
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +15,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const {
       clientId,
+      leadId,
       title,
       description,
       scope,
@@ -26,20 +27,42 @@ export async function POST(request: NextRequest) {
       type: rawType,
     } = body;
 
-    if (!clientId || !title || !items || items.length === 0) {
+    if ((!clientId && !leadId) || !title || !items || items.length === 0) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    // Verify client belongs to user
-    const client = await prisma.client.findFirst({
-      where: {
-        id: clientId,
-        ...clientVisibilityWhere(user),
-      },
-    });
+    if (clientId && leadId) {
+      return NextResponse.json({ error: 'Select either a lead or a client, not both.' }, { status: 400 });
+    }
 
-    if (!client) {
-      return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+    let client = null;
+    let lead = null;
+
+    if (clientId) {
+      client = await prisma.client.findFirst({
+        where: {
+          id: clientId,
+          ...clientVisibilityWhere(user),
+        },
+      });
+
+      if (!client) {
+        return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+      }
+    }
+
+    if (leadId) {
+      lead = await prisma.lead.findFirst({
+        where: {
+          id: leadId,
+          companyId: user.companyId ?? undefined,
+          archived: false,
+        },
+      });
+
+      if (!lead) {
+        return NextResponse.json({ error: 'Lead not found' }, { status: 404 });
+      }
     }
 
     // Create proposal
@@ -51,7 +74,8 @@ export async function POST(request: NextRequest) {
     const proposal = await prisma.proposal.create({
       data: {
         userId: user.id,
-        clientId,
+        clientId: clientId || null,
+        leadId: leadId || null,
         title,
         description: description || null,
         scope: scope || null,
@@ -64,14 +88,23 @@ export async function POST(request: NextRequest) {
     },
       include: {
         client: true,
+        lead: true,
       },
     });
 
     if (status === 'SENT') {
       // Use the improved email function that includes PDF URL if available
-      await sendProposalEmail(proposal, proposal.client, user).catch((err) => {
+      await sendProposalEmail(proposal, proposal.client ?? proposal.lead, user).catch((err) => {
         console.error('Failed to send proposal email', err);
       });
+      if (proposal.leadId) {
+        await prisma.lead.update({
+          where: { id: proposal.leadId },
+          data: { status: 'proposal_sent' },
+        }).catch((err) => {
+          console.error('Failed to update lead status after sending proposal', err);
+        });
+      }
     }
 
     return NextResponse.json(proposal);
@@ -102,6 +135,7 @@ export async function GET(request: NextRequest) {
       },
       include: {
         client: true,
+        lead: true,
         user: true,
       },
       orderBy: {

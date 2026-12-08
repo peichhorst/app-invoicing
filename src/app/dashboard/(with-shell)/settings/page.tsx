@@ -13,15 +13,7 @@ type PageProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-export async function generateMetadata(): Promise<Metadata> {
-  const user = await getCurrentUser();
-  return {
-    title: 'Settings',
-    icons: {
-      icon: user?.logoDataUrl ?? '/favicon.ico',
-    },
-  };
-}
+export const metadata: Metadata = { title: 'Settings' };
 
 export default async function SettingsPage({ searchParams }: PageProps) {
   const params = (await searchParams) ?? {};
@@ -63,7 +55,7 @@ export default async function SettingsPage({ searchParams }: PageProps) {
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="px-4 sm:px-0">
         <h1 className="text-3xl font-semibold text-gray-900">Settings</h1>
-        <p className="text-sm text-gray-500">Update your company profile, billing, and branding details here.</p>
+        <p className="text-sm text-gray-500">Manage your profile, business details, payments, integrations, branding, and scheduling settings here.</p>
       </div>
 
       <UpgradeCard currentPlan={plan} upgradeStatus={upgradeStatus} sessionId={sessionId} />

@@ -3,20 +3,31 @@
  * Handles token management, refresh, and API calls
  */
 
+import type {Prisma} from '@prisma/client';
 import prisma from '@/lib/prisma';
 import crypto from 'crypto';
+import { resolveAppBaseUrl } from '@/lib/app-url';
 
 const GOOGLE_OAUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const GOOGLE_CALENDAR_SCOPES = [
+const DEFAULT_GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.events', // Create/edit events
   'https://www.googleapis.com/auth/calendar.readonly', // Read calendar for free/busy
-].join(' ');
+  'https://www.googleapis.com/auth/gmail.send', // Send transactional emails via connected Gmail
+];
+const GOOGLE_CALENDAR_SCOPES = [
+  process.env.GOOGLE_CALENDAR_SCOPES?.trim(),
+  DEFAULT_GOOGLE_SCOPES.join(' '),
+]
+  .find((value) => Boolean(value))
+  ?.trim() || DEFAULT_GOOGLE_SCOPES.join(' ');
 
 const CLIENT_ID = process.env.GOOGLE_CALENDAR_CLIENT_ID!;
 const CLIENT_SECRET = process.env.GOOGLE_CALENDAR_CLIENT_SECRET!;
-const APP_BASE_URL = 'https://www.clientwave.app';
-const REDIRECT_URI = `${APP_BASE_URL}/api/auth/google/calendar/callback`;
+const APP_BASE_URL = resolveAppBaseUrl({ forceProductionDefault: process.env.NODE_ENV === 'production' });
+const REDIRECT_URI =
+  process.env.GOOGLE_CALENDAR_REDIRECT_URI ||
+  `${APP_BASE_URL}/api/auth/google/calendar/callback`;
 const WEBHOOK_URL = `${APP_BASE_URL}/api/webhooks/google-calendar`;
 
 // Simple encryption for storing refresh tokens
@@ -43,7 +54,7 @@ function decryptToken(encrypted: string): string {
 /**
  * Generate the Google OAuth authorization URL
  */
-export function getGoogleAuthUrl(userId: string): string {
+export function getGoogleAuthUrl(state: string): string {
   const params = new URLSearchParams({
     client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI,
@@ -51,7 +62,7 @@ export function getGoogleAuthUrl(userId: string): string {
     scope: GOOGLE_CALENDAR_SCOPES,
     access_type: 'offline', // Get refresh token
     prompt: 'consent', // Force consent screen to always get refresh token
-    state: userId, // Pass user ID to identify who's connecting
+    state, // Session-bound nonce validated by the callback
   });
 
   return `${GOOGLE_OAUTH_URL}?${params.toString()}`;
@@ -67,6 +78,7 @@ export async function exchangeCodeForTokens(code: string): Promise<{
   email?: string;
 }> {
   const response = await fetch(GOOGLE_TOKEN_URL, {
+    signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -89,6 +101,7 @@ export async function exchangeCodeForTokens(code: string): Promise<{
   if (tokens.access_token) {
     try {
       const userInfoResponse = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+    signal: AbortSignal.timeout(10000),
         headers: { Authorization: `Bearer ${tokens.access_token}` },
       });
       const userInfo = await userInfoResponse.json();
@@ -98,6 +111,7 @@ export async function exchangeCodeForTokens(code: string): Promise<{
     }
   }
 
+  if(!tokens.email&&tokens.access_token){try{const primary=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary',{headers:{Authorization:`Bearer ${tokens.access_token}`},signal:AbortSignal.timeout(10000)});if(primary.ok){const calendar=await primary.json();if(typeof calendar.id==='string'&&calendar.id.includes('@'))tokens.email=calendar.id;}}catch{console.warn('Google account email could not be determined.');}}
   return tokens;
 }
 
@@ -111,19 +125,22 @@ export async function saveGoogleTokens(
   expiresIn: number,
   email?: string
 ): Promise<void> {
+  if(!accessToken||!Number.isFinite(expiresIn)||expiresIn<=0)throw new Error('Google returned invalid credentials. Please connect again.');
   const expiresAt = new Date(Date.now() + expiresIn * 1000);
-  const encryptedRefreshToken = encryptToken(refreshToken);
-
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      googleCalendarConnected: true,
-      googleAccessToken: accessToken,
-      googleRefreshToken: encryptedRefreshToken,
-      googleTokenExpiresAt: expiresAt,
-      googleCalendarEmail: email || undefined,
-    },
-  });
+  const existing=await prisma.user.findUnique({where:{id:userId},select:{googleRefreshToken:true,googleCalendarEmail:true}});
+  if(!refreshToken&&(!email||!existing?.googleCalendarEmail||email.toLowerCase()!==existing.googleCalendarEmail.toLowerCase()))throw new Error('Google did not provide a refresh token for the new account. Please reconnect and grant access.');
+  const encryptedRefreshToken=refreshToken?encryptToken(refreshToken):existing?.googleRefreshToken;
+  if(!encryptedRefreshToken)throw new Error('Google did not provide a refresh token. Please reconnect and grant access.');
+  const revision=crypto.randomUUID();
+  await prisma.$transaction(async (tx:Prisma.TransactionClient)=>{
+    await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtext(${`booking:${userId}`}))`;
+    await tx.user.update({where:{id:userId},data:{googleCalendarConnected:true,googleAccessToken:accessToken,googleRefreshToken:encryptedRefreshToken,googleTokenExpiresAt:expiresAt,googleCalendarEmail:email??null,googleSyncToken:null,googleSyncPageToken:null,googleSyncFullSince:null,googleSyncLeaseUntil:null,googleLastSyncedAt:null,googleSyncError:null,googleSyncRequestedAt:new Date()}});
+    await tx.bookingParticipant.updateMany({where:{userId},data:{googleEventId:null,googleEtag:null,lastSyncedAt:null}});
+    const appointments=await tx.booking.findMany({where:{status:'CONFIRMED',startTime:{gt:new Date()},OR:[{userId},{participants:{some:{userId}}}]},select:{id:true,userId:true}});
+    const primary=appointments.filter(booking=>booking.userId===userId);
+    if(primary.length)await tx.bookingParticipant.createMany({data:primary.map(booking=>({bookingId:booking.id,userId})),skipDuplicates:true});
+    if(appointments.length)await tx.bookingNotification.createMany({data:appointments.map(booking=>({bookingId:booking.id,key:`${booking.id}:CALENDAR_CONNECTED:${userId}:${revision}`,kind:'CALENDAR_SYNC',dueAt:new Date()})),skipDuplicates:true});
+  },{maxWait:10000,timeout:20000});
 }
 
 /**
@@ -142,6 +159,7 @@ export async function refreshGoogleAccessToken(userId: string): Promise<string> 
   const refreshToken = decryptToken(user.googleRefreshToken);
 
   const response = await fetch(GOOGLE_TOKEN_URL, {
+    signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -214,6 +232,7 @@ export async function disconnectGoogleCalendar(userId: string): Promise<void> {
       googleRefreshToken: null,
       googleTokenExpiresAt: null,
       googleCalendarEmail: null,
+      outboundEmailProvider: 'clientwave',
     },
   });
 }
@@ -265,6 +284,7 @@ export async function createGoogleCalendarEvent(
   };
 
   const response = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1', {
+    signal: AbortSignal.timeout(10000),
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
@@ -304,6 +324,7 @@ export async function deleteGoogleCalendarEventsByBookingId(
   listUrl.searchParams.set('maxResults', '20');
 
   const listResponse = await fetch(listUrl.toString(), {
+    signal: AbortSignal.timeout(10000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },
@@ -327,6 +348,7 @@ export async function deleteGoogleCalendarEventsByBookingId(
     if (!eventId) continue;
     const deleteUrl = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}?sendUpdates=${encodeURIComponent(sendUpdates)}`;
     const deleteResponse = await fetch(deleteUrl, {
+    signal: AbortSignal.timeout(10000),
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -374,6 +396,7 @@ export async function deleteGoogleCalendarEventsByMatch(
   listUrl.searchParams.set('orderBy', 'startTime');
 
   const listResponse = await fetch(listUrl.toString(), {
+    signal: AbortSignal.timeout(10000),
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },
@@ -427,6 +450,7 @@ export async function deleteGoogleCalendarEventsByMatch(
     if (!eventId) continue;
     const deleteUrl = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}?sendUpdates=${encodeURIComponent(sendUpdates)}`;
     const deleteResponse = await fetch(deleteUrl, {
+    signal: AbortSignal.timeout(10000),
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -449,11 +473,13 @@ export async function deleteGoogleCalendarEventsByMatch(
 export async function getGoogleCalendarBusyTimes(
   userId: string,
   timeMin: Date,
-  timeMax: Date
+  timeMax: Date,
+  options: { strict?: boolean } = {},
 ): Promise<Array<{ start: Date; end: Date }>> {
   const accessToken = await getValidAccessToken(userId);
   if (!accessToken) {
-    return []; // If not connected, return no busy times
+    if (options.strict) throw new Error('Connected Google Calendar credentials are unavailable.');
+    return [];
   }
 
   const requestBody = {
@@ -469,26 +495,33 @@ export async function getGoogleCalendarBusyTimes(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    console.error('Failed to fetch free/busy data:', error);
-    return []; // Return empty on error so availability still works
+    console.error('Failed to fetch free/busy data:', response.status);
+    if (options.strict) throw new Error('Google Calendar availability could not be verified.');
+    return [];
   }
 
   const data = await response.json();
   const primaryCalendar = data.calendars?.primary;
   
-  if (!primaryCalendar?.busy) {
+  if (!Array.isArray(primaryCalendar?.busy) || primaryCalendar?.errors?.length) {
+    if (options.strict) throw new Error('Google Calendar availability could not be verified.');
     return [];
   }
 
   // Convert busy periods to Date objects
-  return primaryCalendar.busy.map((period: { start: string; end: string }) => ({
+  const busy = primaryCalendar.busy.map((period: { start: string; end: string }) => ({
     start: new Date(period.start),
     end: new Date(period.end),
   }));
+  if (busy.some((period: { start: Date; end: Date }) => !Number.isFinite(period.start.getTime()) || !Number.isFinite(period.end.getTime()) || period.end <= period.start)) {
+    if (options.strict) throw new Error('Google Calendar returned invalid availability.');
+    return [];
+  }
+  return busy;
 }
 
 /**
@@ -502,19 +535,21 @@ export async function setupGoogleCalendarWatch(userId: string): Promise<boolean>
   }
 
   // Generate a unique channel ID
-  const channelId = `${userId}-${Date.now()}`;
+  const channelId = crypto.randomUUID();
+  const channelToken = crypto.randomBytes(32).toString('hex');
   const expiration = Date.now() + (7 * 24 * 60 * 60 * 1000); // 7 days (max allowed by Google)
 
   const watchRequest = {
     id: channelId,
     type: 'web_hook',
     address: WEBHOOK_URL,
-    token: userId, // Optional token to verify requests
+    token: channelToken,
     expiration: expiration.toString(),
   };
 
   try {
     const response = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events/watch', {
+    signal: AbortSignal.timeout(10000),
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${accessToken}`,
@@ -536,6 +571,8 @@ export async function setupGoogleCalendarWatch(userId: string): Promise<boolean>
       where: { id: userId },
       data: {
         googleWatchChannelId: data.id,
+        googleWatchToken: channelToken,
+        googleSyncRequestedAt: new Date(),
         googleWatchResourceId: data.resourceId,
         googleWatchExpiration: new Date(parseInt(data.expiration)),
       },
@@ -568,15 +605,18 @@ export async function stopGoogleCalendarWatch(userId: string): Promise<boolean> 
     },
   });
 
-  if (!user?.googleAccessToken || !user.googleWatchChannelId || !user.googleWatchResourceId) {
+  if (!user?.googleWatchChannelId || !user.googleWatchResourceId) {
     return false; // Nothing to stop
   }
 
   try {
+    const accessToken = await getValidAccessToken(userId);
+    if (!accessToken) return false;
     const response = await fetch('https://www.googleapis.com/calendar/v3/channels/stop', {
+    signal: AbortSignal.timeout(10000),
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${user.googleAccessToken}`,
+        'Authorization': `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -596,6 +636,7 @@ export async function stopGoogleCalendarWatch(userId: string): Promise<boolean> 
       where: { id: userId },
       data: {
         googleWatchChannelId: null,
+        googleWatchToken: null,
         googleWatchResourceId: null,
         googleWatchExpiration: null,
       },
@@ -618,6 +659,7 @@ export async function renewGoogleCalendarWatchIfNeeded(userId: string): Promise<
     select: {
       googleCalendarConnected: true,
       googleWatchExpiration: true,
+      googleWatchToken: true,
     },
   });
 
@@ -629,9 +671,9 @@ export async function renewGoogleCalendarWatchIfNeeded(userId: string): Promise<
   const oneDayFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
   // Renew if expiring within 24 hours
-  if (!user.googleWatchExpiration || user.googleWatchExpiration < oneDayFromNow) {
+  if (!user.googleWatchToken || !user.googleWatchExpiration || user.googleWatchExpiration < oneDayFromNow) {
     console.log('🔄 Renewing Google Calendar watch for user:', userId);
     await stopGoogleCalendarWatch(userId);
-    await setupGoogleCalendarWatch(userId);
+    if(!await setupGoogleCalendarWatch(userId))throw new Error('Google Calendar watch could not be renewed.');
   }
 }

@@ -349,7 +349,7 @@ export default function InvoicePaymentElementForm({
               />
               <span>
                 {saveCardContext === 'recurring'
-                  ? 'Save payment method for automatic recurring payments'
+                  ? 'Save payment method and automatically process future recurring invoices'
                   : 'Save payment method for future payments'}{' '}
                 <span className="text-emerald-600">(recommended)</span>
               </span>

@@ -48,3 +48,5 @@
 
 ---
 *Last updated: January 31, 2026*
+
+- [Team scheduling](docs/team-scheduling.md): booking pages, individual/team modes, Google synchronization, intake, reminders, paid appointments, embeds and reporting.

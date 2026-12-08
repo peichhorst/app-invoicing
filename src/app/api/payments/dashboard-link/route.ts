@@ -9,7 +9,7 @@ const stripe = stripeSecretKey ? new Stripe(stripeSecretKey, { apiVersion: '2026
 
 export async function POST() {
   const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user?.isConfirmed) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!stripe) return NextResponse.json({ error: 'Stripe secret key not configured' }, { status: 500 });
   if (!user.companyId) return NextResponse.json({ error: 'No company found for user' }, { status: 400 });
 

@@ -11,6 +11,8 @@ type ClientSelectProps = {
   disabled?: boolean;
   label?: string;
   required?: boolean;
+  placeholder?: string;
+  unnamedLabel?: string;
 };
 
 export function ClientSelect({
@@ -21,6 +23,8 @@ export function ClientSelect({
   disabled = false,
   label = 'Client',
   required = false,
+  placeholder,
+  unnamedLabel = 'Unnamed client',
 }: ClientSelectProps) {
   const getDisplayName = (client: ClientOption) => {
     const company = client.companyName?.trim();
@@ -29,7 +33,7 @@ export function ClientSelect({
     if (company) {
       return company;
     }
-    return contact || email || 'Unnamed client';
+    return contact || email || unnamedLabel;
   };
 
   return (
@@ -47,7 +51,7 @@ export function ClientSelect({
         disabled={loading || disabled}
         className="mt-2 w-full rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm focus:border-brand-primary-500 focus:outline-none focus:ring-2 focus:ring-brand-primary-100 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        <option value="">{loading ? 'Loading clients...' : 'Select a client'}</option>
+        <option value="">{loading ? `Loading ${label.toLowerCase()}s...` : placeholder || `Select a ${label.toLowerCase()}`}</option>
         {clients.map((client) => (
           <option key={client.id} value={client.id}>
             {getDisplayName(client)}

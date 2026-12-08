@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import prisma from '@/lib/prisma';
-import { sendEmail } from '@/lib/email';
+import { resolveProposalParty } from '@/lib/proposal-party';
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -27,6 +27,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     where: { id },
     include: {
       client: true,
+      lead: true,
       user: { include: { company: true } },
     },
   });
@@ -47,37 +48,21 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     data: {
       status: 'SIGNED',
       signedAt: new Date(),
-      signedById: proposal.clientId,
+      signedById: proposal.clientId ?? proposal.leadId,
       signatureUrl: signatureDataUrl,
     },
     include: {
       client: true,
+      lead: true,
       user: { include: { company: true } },
     },
   });
 
-  const companyName = updated.user?.company?.name || updated.user?.companyName || 'Your Company';
-  const clientEmail = updated.client?.email;
-  const ownerEmail = updated.user?.email;
-  const clientName = updated.client?.contactName || updated.client?.companyName || signerName || 'Client';
-  const docLabel = updated.type === 'CONTRACT' ? 'contract' : 'proposal';
-  const docTitle = updated.type === 'CONTRACT' ? 'Contract' : 'Proposal';
-
-  const html = `
-    <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:24px;">
-      <h1 style="color:#111; margin-bottom:12px;">${docTitle} signed</h1>
-      <p style="margin-bottom:12px; color:#444;">${clientName} signed the ${docLabel} titled <strong>${updated.title}</strong>.</p>
-      <p style="margin-bottom:12px; color:#444;">Amount: <strong>${new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: updated.currency || 'USD',
-      }).format(Number(updated.total) || 0)}</strong></p>
-      <p style="margin-bottom:12px; color:#444;">Status: ${updated.status}</p>
-    </div>
-  `;
+  const proposalParty = resolveProposalParty(updated);
 
   // Use the improved email function that includes PDF URL if available
   await import('@/lib/email').then(({ sendProposalSignedNotification }) => {
-    sendProposalSignedNotification(updated, updated.client, updated.user).catch((error) => {
+    sendProposalSignedNotification(updated, updated.client ?? updated.lead, updated.user).catch((error) => {
       console.error('Failed to notify about signed proposal', error);
     });
   }).catch((error) => {
@@ -87,5 +72,6 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   return NextResponse.json({
     status: updated.status,
     signedOn: updated.signedAt?.toISOString(),
+    signedBy: proposalParty.displayName || signerName,
   });
 }

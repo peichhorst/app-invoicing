@@ -1,9 +1,10 @@
 // src/app/api/auth/register/route.ts
 import { NextResponse } from 'next/server';
-import { createSession, hashPassword, sessionCookieOptions } from '@/lib/auth';
+import { hashPassword } from '@/lib/auth';
 import { TRIAL_LENGTH_MS } from '@/lib/plan';
 import { sendRegistrationAlert } from '@/lib/email';
 import prisma from '@/lib/prisma';
+import {allowAuthRequest, requestEmailVerification} from '@/services/email-verification';
 
 type RegisterPayload = {
   email?: string;
@@ -36,6 +37,8 @@ export async function POST(request: Request) {
       });
     }
 
+    if(typeof password!=='string' || password.length<8 || password.length>256 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return NextResponse.json({error:'Enter a valid email and a password of at least 8 characters.'},{status:400});
+    if(!await allowAuthRequest(request,'register',email))return NextResponse.json({error:'Too many requests. Please try again later.'},{status:429});
     const prismaCandidate = prisma as PrismaCandidate | null;
     
     // Check if the Prisma client actually has the methods we need before attempting database operations
@@ -79,12 +82,11 @@ export async function POST(request: Request) {
     }
 
     const hashed = await hashPassword(password);
-    const defaultName = email.split('@')[0] || 'Invoice User';
     const trialEndsAt = new Date(Date.now() + TRIAL_LENGTH_MS);
 
     const user = await prisma.user.create({
       data: {
-        name: defaultName,
+        name: '',
         email,
         password: hashed,
         planTier: 'PRO_TRIAL',
@@ -96,8 +98,8 @@ export async function POST(request: Request) {
 
     const company = await prisma.company.create({
       data: {
-        name: `${defaultName}'s Workspace`,
         ownerId: user.id,
+        name: '',
       },
     });
 
@@ -112,11 +114,8 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error('Registration alert failed', error);
     }
-    const { token } = await createSession(user.id);
-
-    const res = NextResponse.json({ success: true });
-    res.cookies.set('session_token', token, sessionCookieOptions());
-    return res;
+    try {await requestEmailVerification(user.email);}catch{return NextResponse.json({error:'Your account was created, but the verification email could not be sent. Request a new link.',requiresEmailVerification:true},{status:503});}
+    return NextResponse.json({success:true,requiresEmailVerification:true},{status:202});
   } catch (error: unknown) {
     console.error('Registration failed', error);
     

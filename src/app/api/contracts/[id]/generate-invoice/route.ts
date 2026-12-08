@@ -1,3 +1,4 @@
+import { resolveInvoiceFeeChoice } from '@/lib/invoice-fees';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
@@ -82,6 +83,7 @@ export async function POST(
     const invoice = await prisma.invoice.create({
       data: {
         userId: user.id,
+        stripeFeeResponsibility: resolveInvoiceFeeChoice('default', user.company?.stripeFeeResponsibility),
         clientId: contract.clientId || '',
         invoiceNumber: nextNumber,
         title: contract.title,

@@ -1,5 +1,10 @@
 import chatbotService from './ChatbotService';
 import { getKnowledgeContext } from './knowledgeBase';
+import {
+  findSupportPlaybookResponse,
+  hasVagueHowToLanguage,
+  isHowToQuery,
+} from './supportPlaybooks';
 
 interface ChatHistoryItem {
   role: 'user' | 'assistant';
@@ -16,8 +21,27 @@ const DEFAULT_MODEL = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
 const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
 
 const buildSystemPrompt = (contextBlocks: string) => `You are the ClientWave app-invoicing assistant.
-Use the provided context to answer questions about the app. If the answer is not in the context, say you do not know and suggest where to look.
-Keep answers concise and practical.
+You must answer using ONLY the provided context.
+
+Instruction quality rules:
+- Be precise and confident when the context is explicit.
+- Do not use vague hedge phrases like "or similar", "typically", "usually", "might", "may vary", or "check the help section" when the UI label/path exists in context.
+- Use exact UI labels and exact navigation paths from context.
+- If context does not contain an exact step/label, say that clearly and point to the closest known doc/page.
+- Do not invent buttons, fields, or paths.
+- Answer the actual question first. For unsupported integrations or APIs, state the limitation and ask which system and workflow the customer needs.
+- Do not assume the user is an owner. Distinguish workspace owners, team members, and clients when access matters.
+- If essential information is missing, ask one specific follow-up about that information.
+
+Response format rules:
+- For "how to" questions, return a short numbered step list.
+- Prefer imperative action verbs: "Go to", "Click", "Select", "Enter".
+- If there is a prerequisite, put it first as "Before you start".
+- Keep steps short and concrete.
+- End with one optional troubleshooting step only when needed.
+
+Fallback rule:
+- If the answer is missing from context, say: "I don't have that exact step in the current docs yet." Then provide the closest verified path from context.
 
 Context:
 ${contextBlocks || 'No additional context was found.'}`;
@@ -55,6 +79,16 @@ export const generateChatResponse = async (
   message: string,
   history: ChatHistoryItem[] = []
 ): Promise<ChatResponse> => {
+  const exactPlaybook = findSupportPlaybookResponse(message);
+  if (exactPlaybook) {
+    return {
+      text: exactPlaybook.text,
+      sources: exactPlaybook.sources,
+      usedFallback: false,
+    };
+  }
+
+  const howToQuery = isHowToQuery(message);
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return {
@@ -92,9 +126,9 @@ export const generateChatResponse = async (
       ],
       temperature: 0.2
     })
-  });
+  }).catch(() => null);
 
-  if (!response.ok) {
+  if (!response?.ok) {
     return {
       text: chatbotService.getResponse(message),
       sources: [],
@@ -102,12 +136,23 @@ export const generateChatResponse = async (
     };
   }
 
-  const payload = await response.json();
+  const payload = await response.json().catch(() => null);
   const text = extractOutputText(payload);
+  const normalizedText = (text || '').trim();
+
+  if (howToQuery && normalizedText && hasVagueHowToLanguage(normalizedText)) {
+    const closestSource = sources[0];
+    const closestPath = closestSource ? `See ${closestSource} for the closest verified path.` : '';
+    return {
+      text: `I don't have that exact step in the current docs yet. ${closestPath}`.trim(),
+      sources,
+      usedFallback: true,
+    };
+  }
 
   return {
-    text: text || chatbotService.getResponse(message),
+    text: normalizedText || chatbotService.getResponse(message),
     sources,
-    usedFallback: !text
+    usedFallback: !normalizedText
   };
 };

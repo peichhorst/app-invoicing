@@ -420,7 +420,7 @@ export default function CheckoutForm({
                   />
                   <span>
                     {saveCardContext === 'recurring'
-                      ? 'Save card for automatic recurring payments'
+                      ? 'Save payment method and automatically process future recurring invoices'
                       : 'Save card for future payments'}{" "}
                     <span className="text-emerald-600">(recommended)</span>
                   </span>

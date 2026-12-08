@@ -1,14 +1,11 @@
 'use server';
 
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
-import { SchedulingForm } from './SchedulingForm';
-import { buildBookingLink, normalizeSlug } from './helpers';
-import { getAvailabilityForUser } from './actions';
-import { GoogleCalendarConnect } from '@/components/GoogleCalendarConnect';
+import { normalizeSlug } from './helpers';
 import { AppointmentScheduleTable } from '@/components/AppointmentScheduleTable';
-import { getEmbedSnippet } from '@/components/EmbedSnippet';
 
 export default async function SchedulingPage() {
   const user = await getCurrentUser();
@@ -16,21 +13,7 @@ export default async function SchedulingPage() {
     redirect('/dashboard');
   }
 
-  const availabilities = await getAvailabilityForUser(user.id);
-  const baseSlug = normalizeSlug(user.name || user.companyName || user.email);
-  const bookingLink = baseSlug ? buildBookingLink(baseSlug) : null;
-
-  const meetingTypeConfig = [
-    { key: 'phone', enabled: Boolean(user.enablePhone) },
-    { key: 'video', enabled: Boolean(user.enableVideo) },
-    { key: 'inperson', enabled: Boolean(user.enableInPerson) },
-  ];
-  const enabledTypes = meetingTypeConfig.filter((t) => t.enabled).map((t) => t.key);
-
-  const embedSnippet = getEmbedSnippet({
-    userId: user.id,
-    meetingTypes: enabledTypes,
-  });
+  const baseSlug = normalizeSlug(user.slug || user.name || user.companyName || user.email);
 
   const adminBookings = await prisma.booking.findMany({
     where: { userId: user.id },
@@ -52,37 +35,21 @@ export default async function SchedulingPage() {
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
-          <h1 className="text-3xl font-semibold text-gray-900">Scheduling</h1>
+          <h1 className="text-3xl font-semibold text-gray-900">Appointments</h1>
           <p className="text-sm text-gray-500">
-            Manage your availability, booking settings, and upcoming appointments.
+            View and manage upcoming and past appointments. Update booking setup in Settings.
           </p>
         </div>
       </div>
 
-      <SchedulingForm
-        availability={availabilities}
-        bookingLink={bookingLink}
-        embedSnippet={embedSnippet}
-        heading="Scheduling"
-        initialMeetingTypes={{
-          enablePhone: user.enablePhone ?? false,
-          enableVideo: user.enableVideo ?? false,
-          enableInPerson: user.enableInPerson ?? false,
-        }}
-        userId={user.id}
-      />
-
-      <GoogleCalendarConnect
-        initialConnected={user.googleCalendarConnected ?? false}
-        initialEmail={user.googleCalendarEmail}
-        userId={user.id}
-      />
-
+      <Link href="/dashboard/scheduling/booking-pages" className="inline-flex rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Booking pages, team availability and reports</Link>
       <AppointmentScheduleTable
+            initialNow={Date.now()}
         bookings={adminBookings}
         timezone={user.timezone ?? 'UTC'}
-        userSlug={baseSlug || user.id}
+        userSlug={user.id}
         canCancel
+        manageAvailabilityHref="/dashboard/settings?tab=scheduling"
       />
     </div>
   );

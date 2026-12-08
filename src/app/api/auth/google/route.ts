@@ -1,3 +1,5 @@
+import { markAccountConfirmed } from '@/services/account-confirmation';
+import { notifySuperadminsOfConfirmation } from '@/lib/email';
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 
@@ -5,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword, sessionCookieOptions } from "@/lib/auth";
 import { TRIAL_LENGTH_MS } from "@/lib/plan";
 import { sendRegistrationAlert } from "@/lib/email";
+import {allowAuthRequest,requestEmailVerification} from "@/services/email-verification";
 import { Role } from "@prisma/client";
 
 const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
@@ -21,6 +24,8 @@ type GoogleTokenInfo = {
   name?: string;
   picture?: string;
   sub?: string;
+  iss?: string;
+  hd?: string;
 };
 
 function hasVerifiedEmail(info: GoogleTokenInfo) {
@@ -28,7 +33,7 @@ function hasVerifiedEmail(info: GoogleTokenInfo) {
 }
 
 async function createGoogleUser(email: string, name?: string) {
-  const defaultName = name || email.split("@")[0] || "Invoice User";
+  const defaultName = name?.trim() || "";
   const hashedPassword = await hashPassword(crypto.randomUUID());
   const trialEndsAt = new Date(Date.now() + TRIAL_LENGTH_MS);
 
@@ -41,12 +46,13 @@ async function createGoogleUser(email: string, name?: string) {
       role: Role.OWNER,
       proTrialEndsAt: trialEndsAt,
       proTrialReminderSent: false,
+      isConfirmed: false,
     },
   });
 
   const company = await prisma.company.create({
     data: {
-      name: user.companyName?.trim() || `${defaultName}'s Workspace`,
+      name: user.companyName?.trim() || "",
       ownerId: user.id,
       users: { connect: { id: user.id } },
     },
@@ -64,13 +70,16 @@ export async function POST(request: Request) {
   try {
     const { idToken } = (await request.json()) as GooglePayload;
 
-    if (!idToken) {
+    if (!idToken || typeof idToken!=="string" || idToken.length>10000) {
       return new Response("Google sign-in request is missing required credentials.", {
         status: 400,
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });
     }
 
+    const clientId=process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+    if(!clientId)return NextResponse.json({error:'Google sign-in is temporarily unavailable.'},{status:503});
+    if(!await allowAuthRequest(request,'google'))return NextResponse.json({error:'Too many attempts.'},{status:429});
     const params = new URLSearchParams({ id_token: idToken });
     const tokenResponse = await fetch(`${GOOGLE_TOKENINFO_URL}?${params}`);
 
@@ -85,6 +94,7 @@ export async function POST(request: Request) {
 
     const tokenInfo = (await tokenResponse.json()) as GoogleTokenInfo;
 
+    if(tokenInfo.aud!==clientId || !['accounts.google.com','https://accounts.google.com'].includes(tokenInfo.iss||'') || !tokenInfo.sub || !Number.isFinite(Number(tokenInfo.exp)) || Number(tokenInfo.exp)*1000<=Date.now())return NextResponse.json({error:'Invalid Google credentials.'},{status:401});
     if (!hasVerifiedEmail(tokenInfo)) {
       return new Response("Google account must have a verified email.", {
         status: 400,
@@ -92,10 +102,10 @@ export async function POST(request: Request) {
       });
     }
 
-    const email = tokenInfo.email as string;
+    const email = (tokenInfo.email as string).trim().toLowerCase();
     const name = tokenInfo.name;
 
-    let user = await prisma.user.findUnique({ where: { email } });
+    let user = await prisma.user.findFirst({ where: { email: {equals:email,mode:"insensitive"} } });
     let registered = false;
 
     if (!user) {
@@ -108,6 +118,27 @@ export async function POST(request: Request) {
       }
     }
 
+    // Google is authoritative for Gmail and verified hosted Workspace domains.
+    // Other Google-account emails require a fresh mailbox challenge.
+    if(!email.endsWith('@gmail.com') && !tokenInfo.hd){
+      if(!await allowAuthRequest(request,'verification-email',email))return NextResponse.json({error:'Too many requests.'},{status:429});
+      await requestEmailVerification(email,true);
+      return NextResponse.json({success:true,requiresEmailVerification:true},{status:202});
+    }
+    if (!user.isConfirmed) {
+      const account = user;
+      const password = await hashPassword(crypto.randomUUID());
+      const confirmed = await prisma.$transaction(async (tx) => {
+        if (!await markAccountConfirmed(tx, account.id, account.email)) return false;
+        await tx.user.update({ where: { id: account.id }, data: { password, inviteToken: null, inviteTokenExpires: null } });
+        await tx.session.deleteMany({ where: { userId: account.id } });
+        return true;
+      });
+      if (confirmed) await notifySuperadminsOfConfirmation(account.email);
+      else if (!await prisma.user.findFirst({ where: { id: account.id, email: account.email, isConfirmed: true } })) {
+        return NextResponse.json({ error: "Account changed. Please sign in again." }, { status: 409 });
+      }
+    }
     const { token } = await createSession(user.id);
     const res = NextResponse.json({ success: true, registered });
     res.cookies.set("session_token", token, sessionCookieOptions());

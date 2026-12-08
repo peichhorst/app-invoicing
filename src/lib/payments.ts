@@ -2,6 +2,8 @@ import { Invoice, InvoiceStatus, PaymentStatus, Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { isPastDueDateByDay } from '@/lib/date-status';
 
+type PaymentDb = Pick<Prisma.TransactionClient, 'invoice' | 'payment'>;
+
 const SUCCESSFUL_PAYMENT_STATUSES = [
   PaymentStatus.succeeded,
   PaymentStatus.partially_refunded,
@@ -14,9 +16,10 @@ export type InvoicePaidAmounts = {
 };
 
 export async function computeInvoicePaidAmounts(
-  invoiceId: string
+  invoiceId: string,
+  db: PaymentDb = prisma
 ): Promise<InvoicePaidAmounts> {
-  const aggregate = await prisma.payment.aggregate({
+  const aggregate = await db.payment.aggregate({
     where: {
       invoiceId,
       status: { in: SUCCESSFUL_PAYMENT_STATUSES },
@@ -37,8 +40,8 @@ export async function computeInvoicePaidAmounts(
   };
 }
 
-export async function reconcileInvoiceStatus(invoiceId: string): Promise<Invoice | null> {
-  const invoice = await prisma.invoice.findUnique({
+export async function reconcileInvoiceStatus(invoiceId: string, db: PaymentDb = prisma, paidAtOverride?: Date): Promise<Invoice | null> {
+  const invoice = await db.invoice.findUnique({
     where: { id: invoiceId },
   });
 
@@ -46,7 +49,7 @@ export async function reconcileInvoiceStatus(invoiceId: string): Promise<Invoice
     return null;
   }
 
-  const { paidAmount } = await computeInvoicePaidAmounts(invoiceId);
+  const { paidAmount } = await computeInvoicePaidAmounts(invoiceId, db);
 
   const total = new Prisma.Decimal(invoice.total ?? 0);
   const zero = new Prisma.Decimal(0);
@@ -77,16 +80,12 @@ export async function reconcileInvoiceStatus(invoiceId: string): Promise<Invoice
     updates.status = nextStatus;
   }
 
-  if (nextStatus === InvoiceStatus.PAID && !invoice.paidAt) {
-    updates.paidAt = now;
+  if (nextStatus === InvoiceStatus.PAID && (paidAtOverride || !invoice.paidAt)) {
+    updates.paidAt = paidAtOverride ?? now;
   }
 
-  if (Object.keys(updates).length === 0) {
-    return invoice;
-  }
-
-  return prisma.invoice.update({
-    where: { id: invoiceId },
-    data: updates,
-  });
+  const updated = Object.keys(updates).length === 0 ? invoice : await db.invoice.update({ where: { id: invoiceId }, data: updates });
+  const appointmentDb = db as Prisma.TransactionClient;
+  if (nextStatus === InvoiceStatus.PAID && invoice.status !== InvoiceStatus.PAID && typeof appointmentDb.booking?.findUnique === 'function' && typeof appointmentDb.bookingNotification?.upsert === 'function') { const {queuePaidAppointmentConfirmation}=await import('@/services/appointment-payments'); await queuePaidAppointmentConfirmation(appointmentDb, invoiceId); }
+  return updated;
 }

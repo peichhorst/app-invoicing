@@ -1,9 +1,10 @@
  'use client';
 
  import { useEffect, useRef, useState, useCallback } from 'react';
- import { useRouter } from 'next/navigation';
+ import { usePathname, useRouter } from 'next/navigation';
 
-const STORAGE_KEY = 'clientwave-notification-counts';
+const getStorageKey = (userId?: string) =>
+  `clientwave-notification-counts:${userId || 'guest'}`;
 
 type StoredCounts = {
   invite?: number;
@@ -11,9 +12,9 @@ type StoredCounts = {
   message?: number;
 };
 
-const loadCounts = (): StoredCounts => {
+const loadCounts = (userId?: string): StoredCounts => {
   if (typeof window === 'undefined') return {};
-  const stored = sessionStorage.getItem(STORAGE_KEY);
+  const stored = sessionStorage.getItem(getStorageKey(userId));
   if (!stored) return {};
   try {
     return JSON.parse(stored) as StoredCounts;
@@ -22,9 +23,9 @@ const loadCounts = (): StoredCounts => {
   }
 };
 
-const saveCounts = (counts: StoredCounts) => {
+const saveCounts = (counts: StoredCounts, userId?: string) => {
   if (typeof window === 'undefined') return;
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(counts));
+  sessionStorage.setItem(getStorageKey(userId), JSON.stringify(counts));
 };
 
 type Toast = {
@@ -47,11 +48,14 @@ type Toast = {
  */
 export function InviteConfirmListener({ userId }: { userId?: string }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const isLandingPage = pathname === '/';
   const lastChimeRef = useRef<string | null>(null);
   const inviteCountRef = useRef<number | null>(null);
   const paidCountRef = useRef<number | null>(null);
   const messageCountRef = useRef<number | null>(null);
   const lastMessageIdRef = useRef<string | null>(null);
+  const refundRef = useRef<{ key: string; timestamp: number } | undefined>(undefined);
   const pollingRef = useRef(false);
   const isVisibleRef = useRef(true);
   const recentKeysRef = useRef<Map<string, number>>(new Map());
@@ -70,23 +74,26 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
 
   const persistCounts = useCallback(() => {
     saveCounts({
-      invite: inviteCountRef.current ?? 0,
-      paid: paidCountRef.current ?? 0,
-      message: messageCountRef.current ?? 0,
-    });
-  }, []);
+      invite: inviteCountRef.current ?? undefined,
+      paid: paidCountRef.current ?? undefined,
+      message: messageCountRef.current ?? undefined,
+    }, userId);
+  }, [userId]);
 
   useEffect(() => {
     setIsMounted(true);
   }, []);
 
   useEffect(() => {
-    const counts = loadCounts();
+    const counts = loadCounts(userId);
     inviteCountRef.current = typeof counts.invite === 'number' ? counts.invite : null;
     paidCountRef.current = typeof counts.paid === 'number' ? counts.paid : null;
     messageCountRef.current = typeof counts.message === 'number' ? counts.message : null;
+    lastMessageIdRef.current = null;
+    processedCountChangesRef.current.clear();
+    recentKeysRef.current.clear();
     setCountsHydrated(true);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -191,7 +198,7 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
   }, []);
 
   const processEvent = useCallback(
-    (type: string | undefined, payload: any, newCount?: number, source?: string) => {
+    (type: string | undefined, payload: any, newCount?: number) => {
       if (!type) return;
       if (type === 'invite-confirmed') {
         const user = payload?.user || {};
@@ -260,15 +267,13 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
       }
       if (type === 'invoice-paid') {
         const { invoiceId, invoiceNumber, clientName, reverted, status } = payload || {};
-        // Use invoiceId for key (most reliable)
-        const key = invoiceId ? `invoice-${invoiceId}` : 'unknown';
+        if (!invoiceId || (reverted && status !== "REFUNDED" && status !== "PARTIALLY_REFUNDED")) return;
+        const key = `invoice-${invoiceId}`;
         const normalizedStatus = typeof status === 'string' ? status.toUpperCase() : '';
         const partiallyRefunded = Boolean(reverted) && normalizedStatus === 'PARTIALLY_REFUNDED';
         const fullyRefunded = Boolean(reverted) && !partiallyRefunded;
         
-        // Create fingerprint using count and reverted state ONLY (ignore invoice details)
-        // This way both broadcast and polling will generate the same fingerprint
-        const changeFingerprint = `count:${newCount}:${partiallyRefunded ? 'partial' : fullyRefunded ? 'rev' : 'paid'}`;
+        const changeFingerprint = `${invoiceId}:${newCount}:${partiallyRefunded ? 'partial' : fullyRefunded ? 'rev' : 'paid'}`;
 
         // If we've already processed this exact change, skip it
         if (processedCountChangesRef.current.has(changeFingerprint)) {
@@ -283,7 +288,7 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
           processedCountChangesRef.current.delete(changeFingerprint);
         }, 15000);
         
-        const label = invoiceNumber ? `Invoice #${invoiceNumber}` : invoiceId ? `Invoice ${invoiceId}` : 'An invoice';
+        const label = invoiceNumber ? `Invoice #${invoiceNumber}` : `Invoice ${invoiceId}`;
         const clientLabel = clientName ? ` – ${clientName}` : '';
         const body = `${label}${clientLabel} was ${
           partiallyRefunded ? 'partially refunded' : fullyRefunded ? 'refunded' : 'marked paid'
@@ -304,36 +309,13 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
         return;
       }
     },
-    [showToast, router, localTabId],
+    [showToast, router, localTabId, persistCounts, userId],
   );
 
-  // BroadcastChannel: instant same-browser updates
-  useEffect(() => {
-    const channel = new BroadcastChannel('clientwave-events');
-    const handleMessage = (event: MessageEvent) => {
-      const data = event.data || {};
-      
-      // Get the new count for fingerprinting
-      if (data.type === 'invoice-paid') {
-        const reverted = data.payload?.reverted;
-        const currentCount = paidCountRef.current;
-        const newCount = reverted ? (currentCount || 0) - 1 : (currentCount || 0) + 1;
-        processEvent(data.type, data.payload ?? data, newCount, 'broadcast');
-      } else {
-        processEvent(data.type, data.payload ?? data, undefined, 'broadcast');
-      }
-    };
-    channel.addEventListener('message', handleMessage);
-    return () => {
-      channel.removeEventListener('message', handleMessage);
-      channel.close();
-    };
-  }, [processEvent]);
-
-  // Polling fallback to catch updates across devices/browsers
+  // Treat cross-tab messages as a signal to refresh the signed-in viewer's data.
   useEffect(() => {
     if (!countsHydrated || !userId) return;
-    if (process.env.NEXT_PUBLIC_DISABLE_POLLING === 'true') return;
+    let active = true;
     const poll = async () => {
       if (pollingRef.current) return;
       if (!isVisibleRef.current) return;
@@ -344,9 +326,10 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
           const res = await fetch('/api/invite/status', { cache: 'no-store' });
           if (res.ok) {
             const data = (await res.json()) as {
-              confirmedCount?: number;
+              viewerId?: string; confirmedCount?: number;
               lastConfirmed?: { name?: string | null; email?: string | null };
             };
+            if (!active || data.viewerId !== userId) return;
             const count = typeof data.confirmedCount === 'number' ? data.confirmedCount : null;
             if (count !== null) {
               if (inviteCountRef.current === null) {
@@ -368,40 +351,26 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
           const res = await fetch('/api/invoices/paid-status', { cache: 'no-store' });
           if (res.ok) {
             const data = (await res.json()) as {
-              paidCount?: number;
-              lastPaid?: { id?: string | null; invoiceNumber?: string | null; clientName?: string | null; timestamp?: number } | null;
-              lastChanged?: { id?: string | null; invoiceNumber?: string | null; clientName?: string | null; status?: string | null; timestamp?: number } | null;
+              viewerId: string;
+              paidCount: number;
+              lastPaid?: { id: string; invoiceNumber: string; clientName?: string } | null;
+              lastRefund?: { id: string; amount: number; timestamp: number; invoiceId: string; invoiceNumber: string; status: string; clientName?: string } | null;
             };
-            const count = typeof data.paidCount === 'number' ? data.paidCount : null;
-            if (count !== null) {
-              if (paidCountRef.current === null) {
-                paidCountRef.current = count;
-                persistCounts();
-              } else if (count > paidCountRef.current) {
-                const sourceInvoice = data.lastPaid ?? data.lastChanged;
-                processEvent('invoice-paid', {
-                  invoiceId: sourceInvoice?.id,
-                  invoiceNumber: sourceInvoice?.invoiceNumber,
-                  clientName: sourceInvoice?.clientName,
-                  reverted: false,
-                  timestamp: sourceInvoice?.timestamp,
-                }, count, 'polling');
-                paidCountRef.current = count;
-                persistCounts();
-              } else if (count < paidCountRef.current) {
-                // Mark as unpaid: trigger processEvent with reverted: true
-                const sourceInvoice = data.lastChanged ?? data.lastPaid;
-                processEvent('invoice-paid', {
-                  invoiceId: sourceInvoice?.id,
-                  invoiceNumber: sourceInvoice?.invoiceNumber,
-                  clientName: sourceInvoice?.clientName,
-                  reverted: true,
-                  timestamp: sourceInvoice?.timestamp,
-                }, count, 'polling');
-                paidCountRef.current = count;
-                persistCounts();
-              }
+            if (!active || data.viewerId !== userId) return;
+            const count = data.paidCount;
+            const paid = data.lastPaid;
+            if (paid && paidCountRef.current !== null && count > paidCountRef.current) {
+              processEvent('invoice-paid', { ...paid, invoiceId: paid.id }, count);
             }
+            const refund = data.lastRefund;
+            const previous = refundRef.current;
+            const key = refund ? `${refund.id}:${refund.amount}:${refund.status}` : '';
+            if (refund && previous && key !== previous.key && refund.timestamp >= previous.timestamp) {
+              processEvent('invoice-paid', { ...refund, reverted: true }, count);
+            }
+            refundRef.current = { key, timestamp: Math.max(previous?.timestamp ?? 0, refund?.timestamp ?? 0) };
+            paidCountRef.current = count;
+            persistCounts();
           }
         } catch {
           // ignore
@@ -412,9 +381,10 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
           const res = await fetch('/api/messages/status', { cache: 'no-store' });
           if (res.ok) {
             const data = (await res.json()) as {
-              messageCount?: number;
+              viewerId?: string; messageCount?: number;
               lastMessage?: { id?: string | null; text?: string | null; fromId?: string | null; fromName?: string | null; sentAt?: number } | null;
             };
+            if (!active || data.viewerId !== userId) return;
             const count = typeof data.messageCount === 'number' ? data.messageCount : null;
             if (count !== null) {
               const lastId = data.lastMessage?.id ?? null;
@@ -431,7 +401,7 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
                   fromId: data.lastMessage.fromId,
                   fromName: data.lastMessage.fromName,
                   text: data.lastMessage.text,
-                }, count, 'polling');
+                }, count);
                 messageCountRef.current = count;
                 persistCounts();
                 if (lastId) {
@@ -450,15 +420,21 @@ export function InviteConfirmListener({ userId }: { userId?: string }) {
       }
     };
 
-    const interval = setInterval(poll, 15000);
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('clientwave-events');
+    if (channel) channel.onmessage = ({ data }) => {
+      if (data?.type === 'booking-created') processEvent(data.type, data.payload ?? data);
+      else void poll();
+    };
+    const interval = process.env.NEXT_PUBLIC_DISABLE_POLLING === 'true' ? undefined : setInterval(poll, 15000);
     void poll();
-    return () => clearInterval(interval);
-  }, [processEvent, countsHydrated, userId]);
+    return () => { active = false; clearInterval(interval); channel?.close(); };
+  }, [processEvent, persistCounts, countsHydrated, userId]);
 
   const showPermissionPrompt =
     isMounted &&
     notificationPermission === 'default' &&
     typeof Notification !== 'undefined' &&
+    !isLandingPage &&
     !notificationPromptDismissed;
 
   if (!isMounted) {

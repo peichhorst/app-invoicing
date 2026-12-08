@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
+import { describePlan } from '@/lib/plan';
 
 export async function GET() {
   try {
@@ -8,13 +9,17 @@ export async function GET() {
     if (!user) {
       return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
+
+    const currentPlan = describePlan(user);
+    const visiblePlanTier = currentPlan.effectiveTier === 'PRO' ? currentPlan.planTier : 'FREE';
     
     const safeUser = {
       id: user.id,
       name: user.name ?? null,
       email: user.email ?? null,
       role: user.role ?? null,
-      planTier: user.planTier ?? null,
+      planTier: visiblePlanTier,
+      effectivePlanTier: currentPlan.effectiveTier,
       companyId: user.companyId ?? user.company?.id ?? null,
       phone: user.phone ?? null,
       city: user.city ?? null,
@@ -24,6 +29,9 @@ export async function GET() {
       zelleHandle: user.zelleHandle ?? null,
       mailToAddressEnabled: user.mailToAddressEnabled ?? null,
       mailToAddressTo: user.mailToAddressTo ?? null,
+      googleCalendarConnected: user.googleCalendarConnected ?? null,
+      googleCalendarEmail: user.googleCalendarEmail ?? null,
+      outboundEmailProvider: user.outboundEmailProvider ?? 'clientwave',
       company: user.company
         ? {
             id: user.company.id,

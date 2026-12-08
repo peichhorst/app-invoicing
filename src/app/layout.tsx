@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { getCurrentUser } from "@/lib/auth";
 import { PWARegister } from "./PWARegister";
+import { requiredWorkspaceSetup } from '@/lib/workspace-onboarding';
 import AppHeader from "@/components/AppHeader";
 import { MobileSidebarProvider } from "@/components/MobileSidebarContext";
 import { DevHrefEmptyDebugger } from "@/components/DevHrefEmptyDebugger";
@@ -28,12 +29,17 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "ClientWave - Business Management Suite",
   description: "ClientWave helps service businesses manage clients, invoices, payments, scheduling, and reporting in one platform.",
-  metadataBase: new URL("https://app.clientwave.app"),
+  metadataBase: new URL("https://clientwave.app"),
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+    shortcut: "/icon-192.png",
+    apple: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+  },
   openGraph: {
     title: "ClientWave - Business Management Suite",
     description: "Manage clients, invoices, payments, scheduling, and reporting in one platform.",
-    url: "https://app.clientwave.app",
+    url: "https://clientwave.app",
     siteName: "ClientWave",
     type: "website",
     images: [
@@ -54,7 +60,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport = {
-  themeColor: "#4f46e5",
+  themeColor: "#1d4ed8",
 };
 
 export default async function RootLayout({
@@ -62,6 +68,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const shouldLoadAdsense = process.env.NODE_ENV === 'production';
   const user = await getCurrentUser();
   const hasLogo =
     user?.logoDataUrl &&
@@ -113,7 +120,7 @@ export default async function RootLayout({
   };
 
   const contrastColor = computeContrast(primaryColor || defaultColors[500]);
-  const isOnboarding = user?.company && user.company.isOnboarded === false;
+  const isOnboarding = Boolean(user && requiredWorkspaceSetup(user));
   // During onboarding/login screens keep logo text in brand color (avoid white-on-light); otherwise use contrast
   const logoTextColor = isOnboarding ? (primaryColor || defaultColors[700]) : contrastColor;
   const htmlStyle = colorVars.reduce((acc, shade) => {
@@ -150,13 +157,13 @@ export default async function RootLayout({
             `,
           }}
         />
-        <link rel="icon" href="/icon-192.png" type="image/png" />
-        <link rel="apple-touch-icon" href="/icon-192.png" />
-        <script
-          async
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1144687877247453"
-          crossOrigin="anonymous"
-        ></script>
+        {shouldLoadAdsense ? (
+          <script
+            async
+            src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1144687877247453"
+            crossOrigin="anonymous"
+          ></script>
+        ) : null}
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased overflow-x-hidden`}
@@ -166,13 +173,14 @@ export default async function RootLayout({
           <HrefEmptyOverlay />
           <PWARegister />
           <GlobalSounds />
-          <InviteConfirmListener userId={user?.id} />
+          {user && <InviteConfirmListener key={user.id} userId={user.id} />}
           <ScrollToTop />
             <MobileSidebarProvider>
             {user && <PresencePing />}
             <AppHeader
               key={user ? `${user.name}-${user.company?.isOnboarded}` : 'guest-header'}
               user={user ? {
+                switchBackEmail: user.switchBackEmail,
                 name: user.name,
                 email: user.email,
                 role: user.role,
@@ -183,12 +191,12 @@ export default async function RootLayout({
                 companyId: user.company?.id ?? null,
                 useHeaderLogo: user.company?.useHeaderLogo ?? false,
               } : null}
-              isOnboarding={Boolean(user?.company ? !user.company.isOnboarded : false)}
+              isOnboarding={isOnboarding}
             />
             <main className="min-h-screen w-full bg-[var(--background)] text-[var(--foreground)] px-0 sm:px-0 py-0 pt-[85px]">
               <div className="mx-auto w-full max-w-none px-0 sm:px-0 lg:px-0">{children}</div>
             </main>
-            <FloatingChatButton />
+            {!isOnboarding && <FloatingChatButton />}
           </MobileSidebarProvider>
         </ThemeProvider>
       </body>

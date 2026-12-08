@@ -48,7 +48,7 @@ export function StripeConnectGuide() {
             Connected accounts &amp; webhooks
           </p>
           <p className="mt-2 text-[0.7rem] text-zinc-600">
-            For <strong>Standard</strong> Stripe accounts, Stripe does not allow platforms to create webhooks on their behalf, so automated webhook registration is skipped by the app. You still receive the same events (payment_intent.*, checkout.session.*) at your company webhook (`{process.env.NEXT_PUBLIC_APP_URL ?? 'https://www.clientwave.app'}/api/stripe/webhook`), but if you want them to show up inside your Stripe dashboard you must manually add a webhook in Stripe (Developers → Webhooks → New endpoint) pointing at that same URL with the enabled events list above.
+            For <strong>Standard</strong> Stripe accounts, Stripe does not allow platforms to create webhooks on their behalf, so automated webhook registration is skipped by the app. You still receive the same events (payment_intent.*, checkout.session.*) at your company webhook (`{process.env.NEXT_PUBLIC_APP_URL ?? 'https://clientwave.app'}/api/stripe/webhook`), but if you want them to show up inside your Stripe dashboard you must manually add a webhook in Stripe (Developers → Webhooks → New endpoint) pointing at that same URL with the enabled events list above.
           </p>
         </div>
       </div>

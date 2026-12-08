@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { canImpersonate } from '@/lib/impersonation-access';
 import crypto from 'crypto';
 
 export const dynamic = 'force-dynamic';
@@ -27,11 +28,15 @@ export async function POST(request: Request) {
     // Get the target user
     const targetUser = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, name: true },
+      select: { id: true, email: true, name: true, role: true, companyId: true, isConfirmed: true },
     });
 
     if (!targetUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+
+    if (currentUser.switchBackEmail || !targetUser.isConfirmed || !canImpersonate(currentUser, targetUser)) {
+      return NextResponse.json({ error: 'Cannot create a sign-in link for this account.' }, { status: 403 });
     }
 
     // Generate secure token
@@ -47,13 +52,13 @@ export async function POST(request: Request) {
       },
     });
 
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://www.clientwave.app';
+    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://clientwave.app';
     const magicLink = `${baseUrl}/api/auth/magic-login?token=${token}`;
 
     return NextResponse.json({ 
       success: true,
       magicLink,
-      user: targetUser,
+      user: { id: targetUser.id, name: targetUser.name, email: targetUser.email },
       expiresAt,
     });
   } catch (error) {

@@ -14,7 +14,7 @@ const resolveAppUrl = () => {
   return (
     process.env.STRIPE_REDIRECT_BASE ??
     process.env.NEXT_PUBLIC_APP_URL ??
-    'https://www.clientwave.app'
+    'https://clientwave.app'
   ).replace(/\/$/, '');
 };
 const CALLBACK_PATH = '/api/payments/account-link/callback';
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
   const hasPlatformSecret = Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim());
   try {
     const user = await getCurrentUser();
-    if (!user) {
+    if (!user?.isConfirmed) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

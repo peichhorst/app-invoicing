@@ -1,8 +1,12 @@
+import { nextRecurringOccurrence } from '@/lib/recurring-schedule';
 import { Prisma, RecurringInvoice, Prisma as PrismaTypes } from '@prisma/client';
 import { InvoiceStatus, Invoice } from '@/lib/prisma-types';
 import prisma from '@/lib/prisma';
 import { createInvoice } from './InvoiceService';
 import { sendInvoiceEmail } from '@/lib/email';
+import { snapshotRecurringItems, resolveRecurringItems, type RecurringItemSnapshot } from '@/lib/invoice-products';
+import { validateInvoiceProducts } from '@/lib/invoice-products-server';
+import { snapshotInvoiceFeeMode } from '@/lib/invoice-fees-server';
 
 interface CreateRecurringInvoiceInput {
   clientId: string;
@@ -13,9 +17,11 @@ interface CreateRecurringInvoiceInput {
   interval: string; // 'day', 'week', 'month', 'year'
   dayOfMonth?: number | null;
   dayOfWeek?: number | null;
+  stripeFeeResponsibility?: 'business_absorbs' | 'client_pays';
   nextSendDate: Date;
   sendFirstNow?: boolean;
   items: Array<{
+    productId?: string | null;
     name: string;
     description?: string;
     quantity: number;
@@ -28,6 +34,9 @@ interface CreateRecurringInvoiceInput {
  * Create a recurring invoice with associated schedule
  */
 export async function createRecurringInvoice(input: CreateRecurringInvoiceInput): Promise<{ recurringInvoice: RecurringInvoice; firstInvoice?: Invoice }> {
+  const items = snapshotRecurringItems(input.items);
+  await validateInvoiceProducts(items);
+  const stripeFeeResponsibility = await snapshotInvoiceFeeMode(input.userId, input.stripeFeeResponsibility);
   // Create the recurring invoice schedule
   const recurringInvoice = await prisma.recurringInvoice.create({
     data: {
@@ -35,10 +44,12 @@ export async function createRecurringInvoice(input: CreateRecurringInvoiceInput)
       userId: input.userId,
       title: input.title,
       amount: input.amount,
+      items,
       currency: input.currency || 'USD',
       interval: input.interval,
       dayOfMonth: input.dayOfMonth || null,
       dayOfWeek: input.dayOfWeek || null,
+      stripeFeeResponsibility,
       nextSendDate: input.nextSendDate,
       status: 'PENDING',
       sendFirstNow: input.sendFirstNow ?? true,
@@ -50,6 +61,7 @@ export async function createRecurringInvoice(input: CreateRecurringInvoiceInput)
   // Optionally create the first invoice immediately
   if (input.sendFirstNow !== false) {
     const invoiceItems = input.items.map((item) => ({
+      productId: item.productId || null,
       name: item.name,
       description: item.description,
       quantity: item.quantity,
@@ -71,6 +83,7 @@ export async function createRecurringInvoice(input: CreateRecurringInvoiceInput)
       notes: `Initial invoice for recurring series: ${input.title}`,
       status: InvoiceStatus.OPEN,
       items: invoiceItems,
+      stripeFeeResponsibility,
       recurring: true,
       recurringInterval: input.interval,
       recurringDayOfMonth: input.dayOfMonth || null,
@@ -105,18 +118,23 @@ export async function createRecurringInvoiceSchedule(data: {
   interval: string;
   dayOfMonth: number | null;
   dayOfWeek: number | null;
+  stripeFeeResponsibility?: 'business_absorbs' | 'client_pays';
   nextSendDate: Date;
+  items?: RecurringItemSnapshot[];
 }): Promise<RecurringInvoice> {
+  const stripeFeeResponsibility = await snapshotInvoiceFeeMode(data.userId, data.stripeFeeResponsibility);
   return await prisma.recurringInvoice.create({
     data: {
       clientId: data.clientId,
       userId: data.userId,
       title: data.title,
       amount: data.amount,
+      ...(data.items ? { items: snapshotRecurringItems(data.items) } : {}),
       currency: data.currency,
       interval: data.interval,
       dayOfMonth: data.dayOfMonth,
       dayOfWeek: data.dayOfWeek,
+      stripeFeeResponsibility,
       nextSendDate: data.nextSendDate,
       status: 'PENDING',
       sendFirstNow: false,
@@ -153,15 +171,16 @@ export async function processDueRecurringInvoices(): Promise<{ processed: number
         throw new Error(`Missing client (${recurringInvoice.clientId}) or user (${recurringInvoice.userId})`);
       }
 
-      // Get items based on the recurring invoice (could be stored differently in your schema)
-      // For now, we'll create a simple line item based on the recurring amount
-      const items = [{
-        name: recurringInvoice.title,
-        description: `Recurring payment for ${recurringInvoice.title}`,
-        quantity: 1,
-        unitPrice: Number(recurringInvoice.amount),
-        taxRate: null, // Could be configured per recurring invoice
-      }];
+      const snapshots = resolveRecurringItems(recurringInvoice);
+      // A deleted catalog product must not stop an agreed recurring charge.
+      const productIds = snapshots.flatMap((item) => item.productId ? [item.productId] : []);
+      const products = productIds.length ? await prisma.product.findMany({ where: { id: { in: productIds } } }) : [];
+      const availableProducts = new Set(products.filter((product) => product.currency.toLowerCase() === 'usd').map((product) => product.id));
+      const items = snapshots.map((item) => ({
+        ...item,
+        productId: item.productId && availableProducts.has(item.productId) ? item.productId : null,
+        description: item.description ?? undefined,
+      }));
 
       // Generate a unique invoice number
       const invoiceCount = await prisma.invoice.count({
@@ -178,6 +197,7 @@ export async function processDueRecurringInvoices(): Promise<{ processed: number
         notes: `Recurring invoice from series: ${recurringInvoice.title}`,
         status: InvoiceStatus.OPEN,
         items,
+        stripeFeeResponsibility: recurringInvoice.stripeFeeResponsibility,
         recurring: true,
         recurringInterval: recurringInvoice.interval,
         recurringDayOfMonth: recurringInvoice.dayOfMonth,
@@ -222,47 +242,7 @@ function getNextOccurrence(
   dayOfMonth?: number | null,
   dayOfWeek?: number | null
 ): Date {
-  const nextDate = new Date(from);
-
-  switch (interval.toLowerCase()) {
-    case 'day':
-      nextDate.setDate(nextDate.getDate() + 1);
-      break;
-    case 'week':
-      // If dayOfWeek is specified, find the next occurrence of that day
-      if (dayOfWeek !== undefined && dayOfWeek !== null) {
-        const currentDayOfWeek = nextDate.getDay(); // 0 (Sunday) to 6 (Saturday)
-        let daysToAdd = dayOfWeek - currentDayOfWeek;
-        if (daysToAdd <= 0) {
-          daysToAdd += 7; // Add a week if the day has passed
-        }
-        nextDate.setDate(nextDate.getDate() + daysToAdd);
-      } else {
-        nextDate.setDate(nextDate.getDate() + 7);
-      }
-      break;
-    case 'month':
-      // If dayOfMonth is specified, set to that day of the next month
-      if (dayOfMonth !== undefined && dayOfMonth !== null) {
-        nextDate.setMonth(nextDate.getMonth() + 1);
-        nextDate.setDate(dayOfMonth);
-        // Handle months that don't have certain days (e.g., Feb 31st -> Mar 3rd)
-        if (nextDate.getDate() !== dayOfMonth) {
-          // If the target day doesn't exist in the next month, set to last day of that month
-          nextDate.setDate(0); // Last day of previous month
-        }
-      } else {
-        nextDate.setMonth(nextDate.getMonth() + 1);
-      }
-      break;
-    case 'year':
-      nextDate.setFullYear(nextDate.getFullYear() + 1);
-      break;
-    default:
-      throw new Error(`Invalid interval: ${interval}`);
-  }
-
-  return nextDate;
+  return nextRecurringOccurrence(from, interval, dayOfMonth, dayOfWeek);
 }
 
 /**

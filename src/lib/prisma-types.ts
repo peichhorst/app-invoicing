@@ -85,6 +85,7 @@ export interface Invoice {
   taxAmount: PrismaDecimal;
   total: PrismaDecimal;
   sentCount: number;
+  stripeFeeResponsibility?: 'business_absorbs' | 'client_pays' | null;
   recurring: boolean;
   recurringInterval?: string | null;
   recurringDayOfMonth?: number | null;
