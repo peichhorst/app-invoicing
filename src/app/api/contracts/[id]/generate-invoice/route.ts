@@ -1,3 +1,4 @@
+import type { Invoice } from '@prisma/client';
 import { resolveInvoiceFeeChoice } from '@/lib/invoice-fees';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
@@ -71,7 +72,8 @@ export async function POST(
     }
 
     // Create the invoice with nested invoice items
-    const invoice = await createWithInvoiceNumber(user.id, (invoiceNumber) => prisma.invoice.create({
+    const invoice = await createWithInvoiceNumber<Pick<Invoice, 'id' | 'invoiceNumber'>>(user.id, (invoiceNumber) => prisma.invoice.create({
+      select: { id: true, invoiceNumber: true },
       data: {
         userId: user.id,
         stripeFeeResponsibility: resolveInvoiceFeeChoice('default', user.company?.stripeFeeResponsibility),

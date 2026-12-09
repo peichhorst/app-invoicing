@@ -832,3 +832,4 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 - Validation command: `RUN_INVOICE_DB_TESTS=1 pnpm exec vitest run tests/invoice-numbering-db.test.ts tests/invoice-product-persistence.test.ts`
 - PASS (local PostgreSQL): A signed proposal and signed contract converted concurrently after regular draft saves, received distinct numbers from the shared sequence, and updated their source records.
 - PASS (local PostgreSQL): Regular New Invoice saves succeeded with a fixture that occupies all five candidates issued by the former count-based allocator. Automatic retries advance past a rejected number.
+- Verify invoice conversion routes with the TypeScript type check before deploying. The contract route selects the invoice ID and number it returns.
