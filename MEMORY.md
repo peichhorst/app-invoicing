@@ -13,6 +13,7 @@
 - Message recipient lists are stored as JSON-encoded strings with parse/serialize helpers.
 
 ## Latest Update
+2026-12-09: Put online payment first and gave Venmo, Zelle, and Check separate sections across invoice previews, PDFs, public invoices, and emails.
 2026-12-09: Made invoice line-item descriptions multiline and preserved manual line breaks in the preview and invoice details.
 2026-12-09: Clarified the invoice due-date controls, preserved the default for preselected clients, and corrected month-end defaults.
 2026-12-09: Put the check payment heading on its own line above the payee and mailing address across invoice views and Business Settings.

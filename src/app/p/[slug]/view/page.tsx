@@ -332,38 +332,51 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
             documentType="invoice"
           />
 
-          {/* Invoice-Specific Payment Methods */}
-          {!isPaid && (showMailBlock || venmoLink || paymentMethods.zelleHandle || paymentMethods.customInstructions) && (
-            <div className="space-y-4 rounded-lg border border-brand-primary-200 bg-brand-primary-50 p-6">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-brand-primary-900">
+          {!isPaid && (payOnlineAvailable || showMailBlock || venmoLink || paymentMethods.zelleHandle || paymentMethods.customInstructions) && (
+            <div className="space-y-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-700">
                 Payment Methods
               </h3>
-              {paymentMethods.customInstructions && <p className="whitespace-pre-wrap break-words text-sm text-gray-700">{paymentMethods.customInstructions}</p>}
-              {showMailBlock && (
-                <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Make Checks Payable To:</p>
-                  <div className="text-sm text-gray-700">
-                    <p>{mailToLines[0]}</p>
-                    {mailToLines.slice(1).map((line) => (
-                      <p key={line}>{line}</p>
-                    ))}
-                  </div>
+              {payOnlineAvailable && (
+                <div>
+                  <Link
+                    href={payLink}
+                    className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] transition hover:bg-brand-primary-700"
+                  >
+                    Pay Invoice Online
+                  </Link>
                 </div>
               )}
-              {venmoLink && (
-                <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Venmo:</p>
-                  <a href={venmoLink} className="text-sm text-brand-primary-600 underline" target="_blank" rel="noreferrer">
-                    {venmoLink}
-                  </a>
+              {(venmoLink || paymentMethods.zelleHandle || showMailBlock) && (
+                <div className="flex flex-wrap gap-3">
+                  {venmoLink && (
+                    <div className="w-full min-w-0 flex-[1_1_9rem] rounded-lg border border-zinc-200 bg-white p-3 [overflow-wrap:anywhere]">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Venmo</p>
+                      <a href={venmoLink} className="mt-2 block text-sm text-brand-primary-700 underline" target="_blank" rel="noreferrer">
+                        {paymentMethods.venmoHandle}
+                      </a>
+                    </div>
+                  )}
+                  {paymentMethods.zelleHandle && (
+                    <div className="w-full min-w-0 flex-[1_1_9rem] rounded-lg border border-zinc-200 bg-white p-3 [overflow-wrap:anywhere]">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Zelle</p>
+                      <p className="mt-2 text-sm text-zinc-700">{paymentMethods.zelleHandle}</p>
+                    </div>
+                  )}
+                  {showMailBlock && (
+                    <div className="w-full min-w-0 flex-[1.4_1_12rem] rounded-lg border border-zinc-200 bg-white p-3 [overflow-wrap:anywhere]">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Check</p>
+                      <div className="mt-2 space-y-1 text-sm text-zinc-700">
+                        <p>Make Checks Payable To:</p>
+                        {mailToLines.map((line, index) => (
+                          <p key={index}>{line}</p>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
-              {paymentMethods.zelleHandle && (
-                <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Zelle:</p>
-                  <p className="text-sm text-gray-700">{paymentMethods.zelleHandle}</p>
-                </div>
-              )}
+              {paymentMethods.customInstructions && <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-zinc-700">{paymentMethods.customInstructions}</p>}
             </div>
           )}
 
@@ -394,14 +407,6 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
                 className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
               >
                 Download PDF
-              </Link>
-            )}
-            {payOnlineAvailable && (
-              <Link
-                href={payLink}
-                className="rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-primary-700"
-              >
-                Pay online
               </Link>
             )}
           </div>

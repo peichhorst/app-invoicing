@@ -43,3 +43,17 @@ it('renders multiline line-item descriptions with wrapping and preserved line br
     totals={{ subtotal: 100, total: 100 }} />);
   expect(markup).toMatch(/<td[^>]*whitespace-pre-wrap[^>]*>Website design\nIncludes two review rounds<\/td>/);
 });
+
+it('shows the online payment action before the configured payment cards', () => {
+  const paymentMethods = resolveInvoicePaymentMethods({ company: {
+    stripeAccountId: 'acct_test',
+    stripePublishableKey: 'pk_test',
+    venmoHandle: '@studio',
+    zelleHandle: 'studio@example.invalid',
+    mailToAddressEnabled: true,
+    mailToAddressTo: 'Studio LLC',
+  } }, { invoiceId: 'invoice', includeQr: false });
+  const markup = renderToStaticMarkup(<DocumentPreview type="invoice" lineItems={[]}
+    totals={{ subtotal: 100, total: 100 }} paymentMethods={paymentMethods} />);
+  expect(markup).toMatch(/<a[^>]*href="[^"]+invoice=invoice"[^>]*>Pay Invoice Online<\/a>.*>Venmo<.*>Zelle<.*>Check</);
+});

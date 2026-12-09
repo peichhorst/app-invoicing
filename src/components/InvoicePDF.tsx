@@ -304,6 +304,7 @@ const styles = StyleSheet.create({
   },
   paymentGrid: {
     flexDirection: 'row',
+    gap: 8,
     marginTop: 4,
   },
   paymentCard: {
@@ -314,8 +315,8 @@ const styles = StyleSheet.create({
     padding: 8,
     minHeight: 74,
   },
-  paymentMiddleCard: {
-    marginHorizontal: 8,
+  checkPaymentCard: {
+    flex: 1.4,
   },
   paymentTitle: {
     fontSize: 9,
@@ -461,6 +462,23 @@ export const InvoicePDF = ({ invoice, client, user, portalLink, publicInvoice = 
   const paymentSection = (
 <View style={[styles.section, styles.paymentWrap]}>
             <Text style={styles.sectionLabel}>Payment Methods</Text>
+            {paymentMethods.payOnlineEnabled && (
+              <View style={styles.payLinkRow}>
+                {paymentMethods.payLink ? (
+                  <Link style={[styles.ctaButton, { backgroundColor: brandColor }]} src={paymentMethods.payLink}>
+                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Pay Invoice Online</Text>
+                  </Link>
+                ) : (
+                  <View style={[styles.ctaButton, { backgroundColor: brandColor }]}>
+                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Pay Invoice Online</Text>
+                  </View>
+                )}
+                {!paymentMethods.payLink ? (
+                  <Text style={styles.payHint}>Payment link will be generated when sent.</Text>
+                ) : null}
+                {processingFeeMessage ? <Text style={styles.feeHint}>{processingFeeMessage}</Text> : null}
+              </View>
+            )}
             {(showVenmoCard || showZelleCard || showCheckCard) && (
               <View style={styles.paymentGrid}>
                 {showVenmoCard && (
@@ -474,28 +492,14 @@ export const InvoicePDF = ({ invoice, client, user, portalLink, publicInvoice = 
                 )}
 
                 {showZelleCard && (
-                  <View
-                    style={
-                      showVenmoCard && showCheckCard
-                        ? [styles.paymentCard, styles.paymentMiddleCard]
-                        : showVenmoCard || showCheckCard
-                        ? [styles.paymentCard, { marginLeft: 8 }]
-                        : styles.paymentCard
-                    }
-                  >
+                  <View style={styles.paymentCard}>
                     <Text style={styles.paymentTitle}>Zelle</Text>
                     <Text style={styles.paymentValue}>{paymentMethods.zelleHandle}</Text>
                   </View>
                 )}
 
                 {showCheckCard && (
-                  <View
-                    style={
-                      showVenmoCard || showZelleCard
-                        ? [styles.paymentCard, { marginLeft: 8 }]
-                        : styles.paymentCard
-                    }
-                  >
+                  <View style={[styles.paymentCard, styles.checkPaymentCard]}>
                     <Text style={styles.paymentTitle}>Check</Text>
                     <Text style={styles.paymentValue}>Make Checks Payable To:</Text>
                     <Text style={styles.paymentValue}>{checkToLines[0]}</Text>
@@ -509,23 +513,6 @@ export const InvoicePDF = ({ invoice, client, user, portalLink, publicInvoice = 
               </View>
             )}
 
-            {paymentMethods.payOnlineEnabled && (
-              <View style={styles.payLinkRow}>
-                {paymentMethods.payLink ? (
-                  <Link style={[styles.ctaButton, { backgroundColor: brandColor }]} src={paymentMethods.payLink}>
-                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Click Here to Pay Invoice Online</Text>
-                  </Link>
-                ) : (
-                  <View style={[styles.ctaButton, { backgroundColor: brandColor }]}>
-                    <Text style={[styles.ctaButtonText, { color: onBrandColor }]}>Click Here to Pay Invoice Online</Text>
-                  </View>
-                )}
-                {!paymentMethods.payLink ? (
-                  <Text style={styles.payHint}>Payment link will be generated when sent.</Text>
-                ) : null}
-                {processingFeeMessage ? <Text style={styles.feeHint}>{processingFeeMessage}</Text> : null}
-              </View>
-            )}
             {resolvedPortalLink ? (
               <View style={styles.payLinkRow}>
                 <Link style={[styles.ctaButton, { backgroundColor: brandColor }]} src={resolvedPortalLink}>

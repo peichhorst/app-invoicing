@@ -864,3 +864,11 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 - Result ? PASS. Browser end-to-end validation was not run.
 - Regressions found ? None in the targeted checks.
 - Manual flow ? Add a line item in a new invoice, enter a long description with a manual line break, and check the preview. Save and reopen the invoice to confirm both lines remain.
+
+## Invoice payment method layout (2026-12-09)
+
+- Change tested ? Online payment appears first, followed by separate Venmo, Zelle, and Check sections.
+- Validation performed ? Ran 48 targeted tests and TypeScript. Generated a PDF with all four options and verified the invoice link, card order, and extra width for Check.
+- Result ? PASS. Browser end-to-end testing was not run.
+- Regressions found ? None in the targeted checks.
+- Manual flow ? Enable all four methods and open an unpaid invoice. Check the preview and public invoice at narrow and wide widths, then open a newly generated PDF. Disable one method and verify its card disappears.

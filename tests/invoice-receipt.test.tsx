@@ -66,3 +66,23 @@ it('renders separate, wrapping payment and portal buttons with a mobile stack ru
   expect(html.match(/class="invoice-payment-action"/g)).toHaveLength(2);
   expect(html).toMatch(/invoice=invoice"[^>]*display:inline-block[^>]*>Pay Invoice Online<\/a>\s*<a[^>]*\/client\/test-portal"[^>]*>Access Client Portal<\/a>/);
 });
+
+it('places the online payment action first on the public invoice and invoice email', async () => {
+  const seller = { ...user, company: {
+    ...user.company,
+    stripeAccountId: 'acct_test',
+    stripePublishableKey: 'pk_test',
+    mailToAddressEnabled: true,
+  } };
+  const openInvoice = { ...invoice, status: 'OPEN', user: seller };
+  mock.find.mockResolvedValue(openInvoice);
+  const page = await InvoiceView({ params: Promise.resolve({ slug: invoice.shortCode }) });
+  const markup = renderToStaticMarkup(page as ReactElement);
+  expect(markup).toMatch(/>Pay Invoice Online<.*>Venmo<.*>Zelle<.*>Check</);
+  expect(markup.match(/>Pay Invoice Online</g)).toHaveLength(1);
+
+  const { sendInvoiceEmail } = await import('@/lib/email');
+  await sendInvoiceEmail(openInvoice, client, seller);
+  const { html } = mock.send.mock.lastCall![0];
+  expect(html).toMatch(/>Pay Invoice Online<[\s\S]*>VENMO:[\s\S]*>ZELLE:[\s\S]*>Check</);
+});

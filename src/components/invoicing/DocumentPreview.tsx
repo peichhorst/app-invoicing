@@ -240,11 +240,31 @@ export default function DocumentPreview({
                   <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-700">
                     Payment Methods
                   </h3>
-                  {customInstructions?.trim() && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-zinc-700">{customInstructions}</p>}
+                  {paymentMethods?.payOnlineEnabled && (
+                    <div className="mt-3">
+                      {paymentMethods.payLink ? (
+                        <a
+                          href={paymentMethods.payLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center rounded-lg bg-brand-primary-600 px-4 py-2 text-sm font-semibold text-[var(--color-brand-contrast)] transition hover:bg-brand-primary-700"
+                        >
+                          Pay Invoice Online
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-zinc-500">
+                          Pay Invoice Online
+                        </span>
+                      )}
+                      {!paymentMethods.payLink ? (
+                        <p className="mt-2 text-xs text-zinc-500">Payment link will be generated when sent.</p>
+                      ) : null}
+                    </div>
+                  )}
                   {(showVenmoCard || showZelleCard || showCheckCard) && (
-                    <div className="mt-3 grid gap-3 md:grid-cols-3">
+                    <div className="mt-3 flex flex-wrap gap-3">
                       {showVenmoCard && (
-                        <div className="rounded-lg border border-zinc-200 bg-white p-3">
+                        <div className="w-full min-w-0 flex-[1_1_9rem] rounded-lg border border-zinc-200 bg-white p-3 [overflow-wrap:anywhere]">
                           <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Venmo</p>
                           <p className="mt-2 text-sm text-zinc-700">{paymentMethods?.venmoHandle}</p>
                           {paymentMethods?.venmoQrUrl && (
@@ -258,14 +278,14 @@ export default function DocumentPreview({
                       )}
 
                       {showZelleCard && (
-                        <div className="rounded-lg border border-zinc-200 bg-white p-3">
+                        <div className="w-full min-w-0 flex-[1_1_9rem] rounded-lg border border-zinc-200 bg-white p-3 [overflow-wrap:anywhere]">
                           <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Zelle</p>
                           <p className="mt-2 text-sm text-zinc-700">{paymentMethods?.zelleHandle}</p>
                         </div>
                       )}
 
                       {showCheckCard && (
-                        <div className="rounded-lg border border-zinc-200 bg-white p-3">
+                        <div className="w-full min-w-0 flex-[1.4_1_12rem] rounded-lg border border-zinc-200 bg-white p-3 [overflow-wrap:anywhere]">
                           <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Check</p>
                           <div className="mt-2 space-y-1 text-sm text-zinc-700">
                             <p>Make Checks Payable To:</p>
@@ -279,28 +299,7 @@ export default function DocumentPreview({
                     </div>
                   )}
 
-                  {paymentMethods?.payOnlineEnabled && (
-                    <div className="mt-3">
-                      {paymentMethods.payLink ? (
-                        <a
-                          href={paymentMethods.payLink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center justify-center rounded-md border border-brand-primary-200 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                        >
-                          Click Here to Pay Invoice Online
-                        </a>
-                      ) : (
-                        <span className="inline-flex items-center justify-center rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500 shadow-sm">
-                          Click Here to Pay Invoice Online
-                        </span>
-                      )}
-                      {!paymentMethods.payLink ? (
-                        <p className="mt-2 text-xs text-zinc-500">Payment link will be generated when sent.</p>
-                      ) : null}
-                    </div>
-                  )}
-
+                  {customInstructions?.trim() && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-zinc-700">{customInstructions}</p>}
                   {!hasPaymentMethods && !customInstructions?.trim() && (
                     <p className="mt-3 text-sm text-zinc-600">{noMethodsMessage}</p>
                   )}

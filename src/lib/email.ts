@@ -683,6 +683,7 @@ export async function sendInvoiceEmail(
   const showMailBlock = checkEnabled && checkToLines.length > 0;
   const mailBlock = showMailBlock
     ? `<div style="margin-top:8px; padding:8px; border:1px solid #eee; border-radius:6px; background:#fff;">
+         <p style="margin:0 0 6px; color:#111; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:0.04em;">Check</p>
          <p style="margin:0; color:#444;">Make Checks Payable To:</p>
          <p style="margin:0; color:#444;"><strong>${escapeHtml(checkToLines[0])}</strong></p>
          ${checkToLines.slice(1).map((line) => `<p style="margin:0; color:#444;">${escapeHtml(line)}</p>`).join('')}
@@ -734,15 +735,15 @@ export async function sendInvoiceEmail(
     ? `
       <div style="margin-top:16px; padding:12px; border:1px dashed #ddd; border-radius:8px; background:#fafafa;">
         <p style="margin:0 0 8px 0; color:#111; font-weight:500; font-size:20px; padding-bottom:8px;">Payment Methods</p>
+        ${onlinePaymentSection}
         ${venmoHandle ? `<div style="margin:0 0 8px 0; padding:8px; border:1px solid #eee; border-radius:6px; background:#fff; color:#444;">
-          <p style="margin:0; color:#111; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:0.04em;">VENMO: <span style="font-weight:400; text-transform:none; letter-spacing:normal;">${venmoHandle}</span><br /></p>
+          <p style="margin:0; color:#111; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:0.04em;">VENMO: <span style="font-weight:400; text-transform:none; letter-spacing:normal;">${escapeHtml(venmoHandle)}</span><br /></p>
           ${venmoQrUrl ? `<img src="${venmoQrUrl}" alt="Venmo QR code" width="96" height="96" style="display:block; margin-top:6px; border:1px solid #e5e7eb; border-radius:6px; background:#fff;" />` : ''}
         </div>` : ''}
         ${zelleHandle ? `<div style="margin:0 0 8px 0; padding:8px; border:1px solid #eee; border-radius:6px; background:#fff; color:#444;">
-          <p style="margin:0; color:#111; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:0.04em;">ZELLE: <span style="font-weight:400; text-transform:none; letter-spacing:normal;">${zelleHandle}</span><br /></p>
+          <p style="margin:0; color:#111; font-weight:800; font-size:16px; text-transform:uppercase; letter-spacing:0.04em;">ZELLE: <span style="font-weight:400; text-transform:none; letter-spacing:normal;">${escapeHtml(zelleHandle)}</span><br /></p>
         </div>` : ''}
         ${mailBlock ? `<div style="margin-bottom:12px;">${mailBlock}</div>` : ''}
-        ${onlinePaymentSection}
         ${customInstructions ? `<div style="margin-top:12px; white-space:pre-wrap; overflow-wrap:anywhere;">${escapeHtml(customInstructions)}</div>` : ''}
       </div>`
     : '';

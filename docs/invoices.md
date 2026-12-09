@@ -118,7 +118,7 @@ When both payment links are available, the invoice email stacks **Pay Invoice On
 ### Invoice Live Preview Payment Methods
 - The invoice editor live preview now shows the same payment-method section while creating/editing invoices.
 - Entered invoice notes render in the preview Notes section; the `No notes added.` fallback appears only when the Notes field is empty.
-- It shows only configured **Venmo / Zelle / Check** cards first (Venmo first, Check last), and **Pay Invoice** (when Stripe is configured) appears last. Unset methods are hidden.
+- When online payment is enabled, **Pay Invoice Online** sits above the other payment methods. Configured **Venmo**, **Zelle**, and **Check** methods have separate cards that wrap to fit the available space in the preview and public invoice. The PDF puts them side by side and gives the check address more room. Invoice email stacks the cards.
 - Pay-link presentation is now button-style in both preview and emailed/attached PDF (instead of rendering long raw URLs), with a short helper note when the link is generated only after send.
 - In invoice and recurring-invoice editors, **Save Without Sending** now finalizes the invoice as **Open** and payable/reportable without emailing the client yet. Sending later increments `sentCount` and switches the UI label to **Sent**.
 - For unpaid invoice PDFs, payment methods are rendered on a dedicated second page, and page one shows a short note: "View next page for payment methods."
@@ -135,7 +135,6 @@ When both payment links are available, the invoice email stacks **Pay Invoice On
 - On Free plan workspaces, preview shows **Powered by ClientWave** directly below "Thank you for your business!"
 - In the invoice creator layout, the **Save Without Sending** and **Send Invoice** buttons are positioned below the preview section.
 - When check payments are enabled, **Make Checks Payable To:** appears on its own line above the payee name and any mailing address lines in the invoice preview, PDF, public invoice, and invoice email.
-- Invoice and recurring-invoice previews stay in the inline editor preview, while the emailed/attached PDF applies the same payment-method visibility and ordering rules (Pay Invoice line, then Venmo / Zelle / Check columns).
 - In invoice mode, the live preview now shows a small **Preview** badge above the main preview container, and the check-payment card label reads **Check**.
 - For recurring invoices, the live preview now shows recurring payment terms (for example monthly terms), and the same recurring terms are included in emailed/downloaded PDFs.
 
