@@ -222,7 +222,8 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                             initialPaidAt={invoice.paidAt?.toISOString() ?? null}
                           />
                         </div>
-                      ) : <span>{getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments)}</span>}
+                      ) : <span>{getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments, invoice.manuallySentAt)}</span>}
+                      {invoice.manuallySentAt && <span className="rounded-full bg-zinc-100 px-2 py-0.5 font-semibold text-zinc-700">Sent manually</span>}
                       {isRecurring && <span>â€¢ Recurring</span>}
                       <span>â€¢ Due {dueDateLabel}</span>
                     </div>
@@ -315,7 +316,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                             }`}
                           >
                             {invoice.status === 'PAID'
-                              ? getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments)
+                              ? getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments, invoice.manuallySentAt)
                               : invoice.status === 'REFUNDED'
                               ? 'Refunded'
                               : invoice.status === 'PARTIALLY_REFUNDED'
@@ -324,9 +325,10 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                               ? 'Partially Paid'
                               : invoice.status === 'OVERDUE'
                               ? 'Overdue'
-                              : getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments)}
+                              : getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments, invoice.manuallySentAt)}
                             </span>
                             )}
+                            {invoice.manuallySentAt && <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-700">Sent manually</span>}
                             {invoice.status === 'PAID' && (
                               <InvoicePaidDateEditor
                                 invoiceId={invoice.id}

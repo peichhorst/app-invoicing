@@ -75,7 +75,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   };
 
   const isPaid = invoice.status === InvoiceStatus.PAID;
-  const statusLabel = getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments);
+  const statusLabel = getInvoiceStatusLabel(invoice.status, invoice.sentCount, invoice.payments, invoice.manuallySentAt);
   const statusBadgeClass = badgeClassMap[invoice.status] ?? 'bg-gray-100 text-gray-800';
 
   const amountDueValue = Math.max(
@@ -94,6 +94,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const dueOn = invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : 'No due date';
 
   const client = invoice.client;
+  const canMarkManually = invoice.status !== InvoiceStatus.VOID && !invoice.manuallySentAt;
   const canSendToClient = Boolean(client?.email?.trim()) && !(
     invoice.status === InvoiceStatus.VOID ||
     invoice.status === InvoiceStatus.REFUNDED ||
@@ -112,6 +113,9 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                 <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass}`}>
                   {statusLabel}
                 </span>
+                {invoice.manuallySentAt && (
+                  <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-700">Sent manually</span>
+                )}
                 {isPaid && (
                   <InvoicePaidDateEditor
                     invoiceId={invoice.id}
@@ -181,9 +185,8 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                 View Public Invoice
               </Link>
             )}
-            {canSendToClient && (
-              <ResendButton invoiceId={invoice.id} hasBeenSent={hasInvoiceBeenSent(invoice.sentCount)} showClientLabel />
-            )}
+            <ResendButton invoiceId={invoice.id} hasBeenSent={hasInvoiceBeenSent(invoice.sentCount)}
+              canEmail={canSendToClient} canMarkManually={canMarkManually} showClientLabel />
             <DeleteInvoiceButton invoiceId={invoice.id} returnToList />
           </div>
         </div>

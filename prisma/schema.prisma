@@ -608,6 +608,7 @@ model Invoice {
   stripePaymentIntentId String?
   stripeChargeId        String?
   sentCount             Int               @default(0)
+  manuallySentAt        DateTime?
   shortCode             String?           @unique
   lastReminderSentAt    DateTime?
   notes                 String?

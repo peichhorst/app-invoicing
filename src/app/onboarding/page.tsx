@@ -13,9 +13,6 @@ export default async function OnboardingPage() {
   const initialName = (setup === 'owner' && companyName) || personalName(user.name);
   return (
     <section className="mx-auto max-w-md px-5 py-12">
-      <h1 className="mb-7 text-2xl font-semibold">
-        {setup === 'owner' ? 'Set up your workspace' : 'Set up your profile'}
-      </h1>
       <WorkspaceSetupForm setup={setup} initialName={initialName} initialCustomPaymentInstructions={setup === 'owner' ? user.company?.customPaymentInstructions : null} />
     </section>
   );

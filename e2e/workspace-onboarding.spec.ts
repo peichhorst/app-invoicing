@@ -55,9 +55,15 @@ test.describe('Required workspace setup', () => {
     const personal = page.getByLabel('What name should clients see?');
     await expect(personal).toHaveValue('');
     await expect(page.getByRole('textbox', { name: 'Business name (optional)' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Finish setup' })).toBeHidden();
+    await expect(page.getByRole('checkbox', { name: 'Custom payment instructions' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeHidden();
     await personal.fill('Avery Chen');
-    await page.getByRole('button', { name: 'Finish setup' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { name: 'Payment Details' })).toBeVisible();
+    const custom = page.getByRole('checkbox', { name: 'Custom payment instructions' });
+    await expect(custom).not.toBeChecked();
+    await custom.check();
+    await page.getByRole('button', { name: 'Skip for now' }).click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });
     expect((await pool.query('SELECT name,"isOnboarded" FROM "Company" WHERE id=$1', [companyId])).rows[0])
       .toEqual({ name: 'Avery Chen', isOnboarded: true });
@@ -90,10 +96,19 @@ test.describe('Required workspace setup', () => {
     const { id, companyId } = await signIn(context, baseURL!, 'OWNER', 'Robin');
     await page.goto('/onboarding', { waitUntil: 'domcontentloaded' });
     await page.getByLabel('What name should clients see?').fill('Robin Studio');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('checkbox', { name: 'Custom payment instructions' }).check();
+    await page.getByLabel('Payment instructions', { exact: true }).fill('Pay by transfer using the invoice number.');
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.getByLabel('What name should clients see?')).toHaveValue('Robin Studio');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByLabel('Payment instructions', { exact: true })).toHaveValue('Pay by transfer using the invoice number.');
     await page.getByRole('button', { name: 'Finish setup' }).click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });
     expect((await pool.query('SELECT name FROM "User" WHERE id=$1', [id])).rows[0].name).toBe('Robin');
     expect((await pool.query('SELECT name FROM "Company" WHERE id=$1', [companyId])).rows[0].name).toBe('Robin Studio');
+    expect((await pool.query('SELECT "customPaymentInstructions" FROM "Company" WHERE id=$1', [companyId])).rows[0].customPaymentInstructions)
+      .toBe('Pay by transfer using the invoice number.');
     await page.goto('/book/' + id, { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: 'Book with Robin Studio' })).toBeVisible();
     await expect(page.getByText('Meeting with Robin', { exact: true })).toBeVisible();

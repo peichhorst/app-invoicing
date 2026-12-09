@@ -25,7 +25,7 @@ export function getPaidInvoicePresentation(payments: StatusPayment[] = []): { la
 }
 
 /** Show how a manual payment was recorded, while retaining online and legacy status labels. */
-export function getInvoiceStatusLabel(status: InvoiceStatus, sentCount?: number | null, payments: StatusPayment[] = []): string {
+export function getInvoiceStatusLabel(status: InvoiceStatus, sentCount?: number | null, payments: StatusPayment[] = [], manuallySentAt?: Date | null): string {
   const normalizedSentCount = Number(sentCount ?? 0);
 
   switch (status) {
@@ -39,6 +39,7 @@ export function getInvoiceStatusLabel(status: InvoiceStatus, sentCount?: number 
     case InvoiceStatus.VIEWED:
     case InvoiceStatus.SIGNED:
     case InvoiceStatus.COMPLETED:
+      if (manuallySentAt && normalizedSentCount <= 0) return 'Unpaid';
       return normalizedSentCount > 1 ? `Sent (${normalizedSentCount})` : 'Sent';
     case InvoiceStatus.PARTIALLY_PAID:
       return 'Partially Paid';

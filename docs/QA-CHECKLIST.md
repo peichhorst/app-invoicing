@@ -907,3 +907,22 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 - Validation performed ? Ran 48 targeted tests, including a second-workspace fixture, a platform administrator in the regular invoice list, a workspace administrator without a workspace, and a summary request for a different workspace.
 - Result ? PASS locally. Live account assignments and record counts were not checked.
 - Manual flow ? Sign in with two separate workspace accounts and compare each dashboard count with its default list. Confirm the workspace invoice list never includes invoices belonging to the other workspace.
+
+## Optional onboarding Payment Details (2026-12-09)
+
+- Change tested ? Owners enter their name first, then save or skip payment instructions. Invited members complete only their own profile.
+- Validation performed ? TypeScript and 53 focused onboarding, permissions, and invoice tests passed. Chromium fixture verified Continue, Back with draft retention, Save, Skip with an empty enabled field, and the member-only form.
+- Result ? PASS. The fixture uses a mock action; transaction behavior was covered by the server action tests. Authenticated database-backed end-to-end tests were not run.
+- Manual flow ? Sign in as a new test owner, enter a client-facing name, and continue. Enable instructions and save, then check Business Settings. Repeat with a fresh test owner and skip payment details.
+
+## Super Admin sidebar section (2026-12-09)
+
+- Verify that Superadmins see a thin divider and the **Super Admin** label above **Users** and **Readiness** in the expanded desktop and mobile sidebar. The collapsed sidebar keeps the divider and accessible link labels.
+- Result ? Eight navigation tests passed. Browser appearance was not checked.
+
+## Invoice delivery options (2026-12-09)
+
+- Change tested ? Saved invoice Send and Resend show email and manual delivery options. Manual delivery persists separately from invoice status and the email count.
+- Validation performed ? Applied the additive migration to a disposable local database. In Chromium, opened and canceled the dialog, marked an open invoice as sent manually, reloaded the detail and list pages, and confirmed that the invoice stayed Open with a zero email count and zero amount paid. Mocked tests verified successful and failed email delivery and repeated manual submissions.
+- Result ? PASS locally. Live email delivery was not exercised.
+- Release ? Apply the invoice manual delivery timestamp migration before deploying the app update.

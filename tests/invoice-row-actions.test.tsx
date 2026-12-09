@@ -14,6 +14,7 @@ const invoice = {
   sentCount: 0,
   shortCode: 'public-1',
   status: InvoiceStatus.OPEN,
+  client: { companyName: 'Studio', contactName: 'Casey', email: 'casey@example.invalid' },
 };
 
 it('keeps edit and send visible and puts delete last in the action disclosure', () => {
@@ -21,6 +22,9 @@ it('keeps edit and send visible and puts delete last in the action disclosure', 
   const [direct, disclosure] = markup.split('<details>');
   expect(direct).toContain('/dashboard/invoices/new?edit=invoice-1');
   expect(direct).toContain('aria-label="Send invoice"');
+  expect(direct).toContain('aria-haspopup="dialog"');
+  expect(direct).toContain('Send email now');
+  expect(direct).toContain('Mark as sent manually');
   expect(disclosure).toMatch(/More actions.*Download PDF.*Public invoice.*Delete invoice<\/span><\/button><\/div><\/details>/);
 });
 

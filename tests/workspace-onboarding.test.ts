@@ -53,7 +53,7 @@ describe('workspace setup', () => {
     form.set('name', '  Studio  ');
     await expect(completeWorkspaceSetup('', form)).rejects.toThrow('redirect /dashboard');
     expect(tx.user.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'Avery', isOnboarded: true } }));
-    expect(tx.company.update).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'Studio', isOnboarded: true, customPaymentInstructions: null } }));
+    expect(tx.company.update).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'Studio', isOnboarded: true } }));
   });
 
   it('ignores injected workspace fields from an invited admin', async () => {
@@ -80,7 +80,16 @@ describe('owner setup custom payment instructions', () => {
   it('ignores hidden instruction text when unchecked', async () => {
     const form = new FormData(); form.set('name', 'Studio'); form.set('customPaymentInstructions', 'Old draft');
     await expect(completeWorkspaceSetup('', form)).rejects.toThrow('redirect /dashboard');
-    expect(tx.company.update.mock.lastCall![0].data.customPaymentInstructions).toBeNull();
+    expect(tx.company.update.mock.lastCall![0].data).not.toHaveProperty('customPaymentInstructions');
+  });
+  it('can skip payment details while the checkbox is selected and preserves saved instructions', async () => {
+    const form = new FormData();
+    form.set('name', 'Studio');
+    form.set('skipPaymentDetails', 'on');
+    form.set('customPaymentInstructionsEnabled', 'on');
+    form.set('customPaymentInstructions', '');
+    await expect(completeWorkspaceSetup('', form)).rejects.toThrow('redirect /dashboard');
+    expect(tx.company.update.mock.lastCall![0].data).not.toHaveProperty('customPaymentInstructions');
   });
   it('does not allow members to change workspace instructions', async () => {
     session.mockResolvedValue({ ...owner, id: 'member', role: 'ADMIN' });

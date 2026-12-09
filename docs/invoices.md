@@ -29,7 +29,7 @@ Recurring invoices and automatic recurring-payment setup are available to paid P
 - Invoice number (automatically generated or custom). Automatic `INV-` numbers advance from the highest existing numeric `INV-` number on the account, even if earlier invoices were deleted. Invoices generated from proposals and contracts use the same sequence. A custom number must be unique on the account.
 - Write line-item descriptions in a multiline field. Text wraps while you type, and line breaks carry through to the preview and PDF.
 - On the invoice detail page, descriptions wrap within their column while quantity, pricing, and tax stay on single lines in the wide table. Narrow layouts show each item as a labeled card.
-- On the invoice detail page, **Send to Client** emails the invoice to the client?s saved address. **Resend to Client** offers the original email or a reminder. The send action requires a client email and is hidden on voided, partially paid, or refunded invoices. **Delete invoice** asks for confirmation and returns you to the invoice list after deletion.
+- On the invoice list or detail page, choose **Send** or **Resend** to open the delivery dialog. **Send email now** uses the saved client email. **Mark as sent manually** records that you shared it outside ClientWave and shows a **Sent manually** badge beside the invoice status. It leaves the payment status and email count unchanged. **Delete invoice** asks for confirmation and returns you to the invoice list after deletion.
 - Invoice date and due date
 - Client contact information
 - Your company details and logo
@@ -106,7 +106,7 @@ When both payment links are available, the invoice email stacks **Pay Invoice On
 ### Invoices Page Layout
 - The primary **New Invoice** button is shown in the top invoices header area.
 - Filter controls are positioned directly below the invoice summary section for clearer scanning flow.
-- The resend control opens a mode picker with **Send as Original** (neutral resend copy) and **Send as Reminder** (explicit reminder labeling).
+- For an invoice sent through ClientWave, the delivery dialog also offers **Send as Reminder**.
 
 ### Invoice PDF Payment Methods
 - The invoice PDF only shows **Pay online** when Stripe is configured (both `stripeAccountId` and `stripePublishableKey` are present).
@@ -399,7 +399,7 @@ In the free invoice generator, choose any combination of **Venmo**, **Zelle**, *
 
 **Custom payment instructions** starts unchecked. Checking it reveals the text area; enter up to 1,000 characters. Unchecking hides the text area and omits its text from the preview/PDF, even if the draft still contains text. Rechecking within the same form restores the draft text.
 
-Workspace owners can also set this during `/onboarding`, or managers can open **Settings > Business > Payment Details**. Enable **Custom payment instructions**, enter text and save. Saving it unchecked clears the workspace setting. Member-only onboarding does not expose or accept workspace payment changes. The setting is used by invoice previews, unpaid public invoice pages, new invoice emails and newly generated PDFs; paid receipts omit payment instructions. Previously stored PDFs are not rewritten automatically.
+Workspace owners can set this on the optional **Payment Details** step during onboarding. Managers can also open **Settings ? Business ? Payment Details**. Enable **Custom payment instructions**, enter text and save. Saving it unchecked clears the workspace setting. Member-only onboarding does not expose or accept workspace payment changes. The setting is used by invoice previews, unpaid public invoice pages, new invoice emails and newly generated PDFs; paid receipts omit payment instructions. Previously stored PDFs are not rewritten automatically.
 
 Usage example: Check **Custom payment instructions**, enter `Pay by bank transfer. Use the invoice number as reference.`, then save/download. To remove that option, uncheck it and save/download again. No other payment method is required.
 

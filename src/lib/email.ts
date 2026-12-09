@@ -135,16 +135,19 @@ const resolveReplyToEmail = (user: any): string | undefined => {
 
 type ResendEmailPayload = Parameters<Resend['emails']['send']>[0];
 
-export async function sendEmail(payload: ResendEmailPayload) {
+export async function sendEmail(payload: ResendEmailPayload, requireDelivery = false) {
   if (!emailsEnabled) {
+    if (requireDelivery) throw new Error('Email delivery is disabled.');
     console.log('[Email suppressed in dev]', payload.subject || 'No subject', payload.to);
     return;
   }
   if (!resendClient) {
+    if (requireDelivery) throw new Error('Email provider is unavailable.');
     console.warn('[Email skipped] Resend client not initialized (RESEND_API_KEY missing)');
     return;
   }
-  await resendClient.emails.send(payload);
+  const result = await resendClient.emails.send(payload);
+  if (requireDelivery && result?.error) throw new Error(result.error.message);
 }
 
 const normalizeRecipientList = (value: unknown): string[] => {
@@ -318,9 +321,10 @@ const sendViaGmail = async ({
 export async function sendEmailForUser(
   userId: string | null | undefined,
   payload: ResendEmailPayload,
+  requireDelivery = false,
 ) {
   if (!userId) {
-    await sendEmail(payload);
+    await sendEmail(payload, requireDelivery);
     return;
   }
 
@@ -366,28 +370,18 @@ export async function sendEmailForUser(
         : null;
     }
 
-    if (!userIdentity?.googleCalendarConnected || userIdentity.outboundEmailProvider !== 'google') {
-      await sendEmail(payload);
-      return;
+    if (userIdentity?.googleCalendarConnected && userIdentity.outboundEmailProvider === 'google') {
+      const accessToken = await getValidAccessToken(userId);
+      const gmailAddress = (userIdentity.googleCalendarEmail || userIdentity.email || '').trim();
+      if (accessToken && gmailAddress) {
+        await sendViaGmail({ accessToken, payload, gmailAddress });
+        return;
+      }
     }
-
-    const accessToken = await getValidAccessToken(userId);
-    if (!accessToken) {
-      await sendEmail(payload);
-      return;
-    }
-
-    const gmailAddress = (userIdentity.googleCalendarEmail || userIdentity.email || '').trim();
-    if (!gmailAddress) {
-      await sendEmail(payload);
-      return;
-    }
-
-    await sendViaGmail({ accessToken, payload, gmailAddress });
   } catch (error) {
     console.error('Gmail send path failed. Falling back to Resend.', error);
-    await sendEmail(payload);
   }
+  await sendEmail(payload, requireDelivery);
 }
 
 export async function sendMessageEmail({
@@ -575,7 +569,7 @@ export async function sendInvoiceEmail(
   invoice: any,
   client: any,
   user: any,
-  options: { reminderNotice?: string; reminderSubject?: string } = {}
+  options: { reminderNotice?: string; reminderSubject?: string; requireDelivery?: boolean } = {}
 ) {
   // â€”â€”â€” LOGO HANDLING â€”â€”â€”
   const isValidLogoUrl = (value?: string | null): boolean => {
@@ -823,7 +817,7 @@ export async function sendInvoiceEmail(
     subject,
     html: buildHtml(options.reminderNotice),
     attachments,
-  });
+  }, options.requireDelivery);
 }
 
 function formatDocumentLabel(type?: string) {

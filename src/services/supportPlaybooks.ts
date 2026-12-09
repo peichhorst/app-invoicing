@@ -170,9 +170,8 @@ const PLAYBOOKS: SupportPlaybook[] = [
       'To resend an invoice:\n' +
       '1. Go to Dashboard > Invoices.\n' +
       '2. Find the invoice row in the table.\n' +
-      '3. Open Actions and click the email/resend action.\n' +
-      '4. Choose send mode (original or reminder) if prompted.\n' +
-      '5. Confirm send.',
+      '3. Select Send or Resend on the invoice row.\n' +
+      '4. Choose Send email now or Send as Reminder. If you already shared the invoice yourself, choose Mark as sent manually.',
   },
   {
     id: 'refund-invoice',

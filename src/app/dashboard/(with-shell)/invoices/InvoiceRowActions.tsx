@@ -15,8 +15,9 @@ type Props = {
     invoiceNumber: string | null;
     status: InvoiceStatus;
     sentCount: number | null;
+    manuallySentAt?: Date | null;
     shortCode: string | null;
-    client?: { companyName: string | null; contactName: string | null } | null;
+    client?: { companyName: string | null; contactName: string | null; email?: string | null } | null;
   };
   paymentProvider?: string;
 };
@@ -40,7 +41,12 @@ export function InvoiceRowActions({ invoice, paymentProvider }: Props) {
               <Pencil className="h-4 w-4" aria-hidden="true" />
               Edit
             </Link>
-            <ResendButton invoiceId={invoice.id} hasBeenSent={hasInvoiceBeenSent(invoice.sentCount)} />
+            <ResendButton
+              invoiceId={invoice.id}
+              hasBeenSent={hasInvoiceBeenSent(invoice.sentCount)}
+              canEmail={Boolean(invoice.client?.email?.trim())}
+              canMarkManually={!invoice.manuallySentAt}
+            />
           </>
         )}
       </div>

@@ -297,9 +297,16 @@ export function DashboardSidebar({ className, role = null, profile = null }: Das
             })}
           </div>
           {role === 'SUPERADMIN' && (
-            <div className={`space-y-[1px] pt-0 pl-0 ${sidebarTheme === 'dark' ? '' : 'border-t border-white/30'}`}>
+            <div role="group" aria-label="Super Admin" className="mt-3 space-y-[1px] pt-2">
+              <div aria-hidden="true" className={`mx-4 border-t ${sidebarTheme === 'dark' ? 'border-zinc-700' : 'border-zinc-200'}`} />
+              {!collapsed && (
+                <p aria-hidden="true" className={`px-5 pt-2 text-[10px] font-semibold uppercase tracking-wider ${sidebarTheme === 'dark' ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  Super Admin
+                </p>
+              )}
               <Link
                 href="/dashboard/admin/users"
+                aria-label="Users"
                 className={`group flex w-full items-center gap-3 px-5 py-2 transition ${
                   collapsed ? 'justify-center' : ''
                 } ${
@@ -325,6 +332,7 @@ export function DashboardSidebar({ className, role = null, profile = null }: Das
               </Link>
               <Link
                 href="/dashboard/readiness"
+                aria-label="Readiness"
                 className={`group flex w-full items-center gap-3 px-5 py-2 transition ${
                   collapsed ? 'justify-center' : ''
                 } ${

@@ -13,6 +13,9 @@
 - Message recipient lists are stored as JSON-encoded strings with parse/serialize helpers.
 
 ## Latest Update
+2026-12-09: Added a saved-invoice delivery dialog and a separate timestamp for manual delivery, preserving payment status and email history.
+2026-12-09: Added a divider and Super Admin sidebar label above Users and Readiness.
+2026-12-09: Moved owner payment instructions to an optional onboarding step and documented the broader onboarding improvement plan.
 2026-12-09: Matched dashboard lead, client, and invoice counts to list visibility and removed the platform-wide invoice query from the workspace invoice list.
 2026-12-09: Ordered the shared desktop and mobile dashboard sidebar as Team, Documentation, then Chat.
 2026-12-09: Added send and resend actions to invoice details along with confirmed deletion and a return to the invoice list.

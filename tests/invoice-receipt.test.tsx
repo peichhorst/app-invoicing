@@ -90,16 +90,27 @@ it('places the online payment action first on the public invoice and invoice ema
 });
 
 it.each([
-  { status: 'OPEN', sentCount: 0, email: client.email, action: 'Send to Client' },
-  { status: 'OPEN', sentCount: 1, email: client.email, action: 'Resend to Client' },
-  { status: 'VOID', sentCount: 0, email: client.email, action: null },
-  { status: 'REFUNDED', sentCount: 1, email: client.email, action: null },
-  { status: 'OPEN', sentCount: 0, email: null, action: null },
-])('shows the appropriate invoice detail actions for $status, sent=$sentCount and email=$email', async ({ status, sentCount, email, action }) => {
-  mock.find.mockResolvedValue({ ...invoice, status, sentCount, payments: [], client: { ...client, email } });
+  { status: 'OPEN', sentCount: 0, email: client.email, manuallySentAt: null, action: 'Send to Client', canEmail: true },
+  { status: 'OPEN', sentCount: 1, email: client.email, manuallySentAt: null, action: 'Resend to Client', canEmail: true },
+  { status: 'VOID', sentCount: 0, email: client.email, manuallySentAt: null, action: null, canEmail: false },
+  { status: 'REFUNDED', sentCount: 1, email: client.email, manuallySentAt: null, action: 'Resend to Client', canEmail: false },
+  { status: 'OPEN', sentCount: 0, email: null, manuallySentAt: null, action: 'Send to Client', canEmail: false },
+  { status: 'PAID', sentCount: 0, email: client.email, manuallySentAt: paidAt, action: 'Send to Client', canEmail: true },
+])('shows appropriate invoice detail actions for $status, sent=$sentCount and email=$email', async ({ status, sentCount, email, manuallySentAt, action, canEmail }) => {
+  mock.find.mockResolvedValue({ ...invoice, status, sentCount, manuallySentAt, payments: [], client: { ...client, email } });
   const page = await InvoiceDetailPage({ params: Promise.resolve({ id: invoice.id }) });
   const markup = renderToStaticMarkup(page as ReactElement);
   expect(markup).toContain('Permanently delete invoice');
+  expect(markup.includes('Send email now')).toBe(canEmail);
+  expect(markup.includes('>Sent manually</span>')).toBe(Boolean(manuallySentAt));
+  expect(markup.includes('Mark as sent manually')).toBe(Boolean(action && !manuallySentAt));
   if (action) expect(markup).toContain('aria-label="' + action + '"');
   else expect(markup).not.toMatch(/aria-label="(?:Send|Resend) to Client"/);
+});
+
+it('reports a provider rejection when an invoice delivery must be recorded', async () => {
+  mock.send.mockResolvedValueOnce({ error: { message: 'Provider rejected the message' } });
+  const { sendInvoiceEmail } = await import('@/lib/email');
+  await expect(sendInvoiceEmail({ ...invoice, status: 'OPEN' }, client, user, { requireDelivery: true }))
+    .rejects.toThrow('Provider rejected the message');
 });

@@ -2,6 +2,22 @@
 
 Last Updated: 2026-07-14
 
+## Onboarding improvements (2026-12-09)
+
+### Now
+
+- [x] Keep the owner name screen focused and move custom payment instructions to a skippable second step. Owner ? Engineering. Status ? Implemented locally.
+- [ ] Give owners one clear dashboard action after setup. Ask what they want to do first and use their choice to offer **Create an invoice**, **Set up bookings**, or **Invite a teammate**. Owner ? Product and Engineering. Status ? Planned.
+
+### Next
+
+- [ ] Add a dismissible checklist for optional setup. Derive completed items from saved settings and deep-link directly to Payments, Branding, Scheduling, and Team. Keep the invitee path focused on the profile and the work they were invited to do. Owner ? Product and Engineering. Status ? Planned.
+- [ ] Test signup through first successful action on mobile and desktop. Cover password verification and resend, Google signup, invited members, skipping payments, and returning after an interruption. Measure setup completion and first successful action using event counts without collecting names or payment instructions. Owner ? Engineering and QA. Status ? Planned.
+
+### Later
+
+- [ ] Review completion and time to first action by signup path. Improve the step with the most drop-off and retire the old wizard after confirming it has no callers. Owner ? Product and Engineering. Status ? Planned.
+
 ## 30-Day Execution Plan (Production Readiness + Launch)
 
 ### Week 1 (Days 1-7): Payment + Data Reliability

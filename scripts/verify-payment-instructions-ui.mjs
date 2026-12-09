@@ -46,12 +46,25 @@ try {
   assert.equal(await page.getByLabel('Payment instructions', { exact: true }).inputValue(), 'Saved transfer instructions');
   console.log('PASS settings custom instructions: hidden by default, enable/save, disable/clear and reload saved text');
   await page.goto(base + '/?setup=1');
+  assert.equal(await custom.count(), 0);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('heading', { name: 'Payment Details' }).waitFor();
+  assert.equal(await custom.isChecked(), false);
   await page.getByRole('checkbox', { name: 'Custom payment instructions', exact: true }).check();
   await page.getByLabel('Payment instructions', { exact: true }).fill('Setup instructions');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  assert.equal(await page.getByLabel('What name should clients see?').inputValue(), 'Sample Studio');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  assert.equal(await page.getByLabel('Payment instructions', { exact: true }).inputValue(), 'Setup instructions');
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
   await page.waitForFunction(() => window.__setup);
   assert.equal(await page.evaluate(() => window.__setup.customPaymentInstructions), 'Setup instructions');
+  await page.goto(base + '/?setup=1');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await custom.check();
+  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+  await page.waitForFunction(() => window.__setup?.skipPaymentDetails === 'on');
   await page.goto(base + '/?setup=1&member=1');
   assert.equal(await page.getByRole('checkbox', { name: 'Custom payment instructions', exact: true }).count(), 0);
-  console.log('PASS owner onboarding form data; member setup cannot change workspace instructions');
+  console.log('PASS owner onboarding continue, back, save and skip; member setup hides workspace instructions');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

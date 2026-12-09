@@ -17,8 +17,8 @@ export async function completeWorkspaceSetup(_previous: string, form: FormData):
   const value = typeof nameField === 'string' ? nameField.trim() : '';
   const name = setup === 'owner' ? workspaceName(personalName(value)) : personalName(value);
   if (!name) return setup === 'owner' ? 'Enter the name your clients should see.' : 'Enter your name.';
-  let customPaymentInstructions: string | null = null;
-  if (setup === 'owner' && form.get('customPaymentInstructionsEnabled') === 'on') {
+  let customPaymentInstructions: string | undefined;
+  if (setup === 'owner' && form.get('skipPaymentDetails') !== 'on' && form.get('customPaymentInstructionsEnabled') === 'on') {
     const instructions = form.get('customPaymentInstructions');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.trim().length > 1000) {
       return 'Enter custom payment instructions of 1 to 1,000 characters or uncheck the option.';
@@ -51,7 +51,11 @@ export async function completeWorkspaceSetup(_previous: string, form: FormData):
       }
       const company = await tx.company.update({
         where: { id: companyId, OR: [{ ownerId: user.id }, { ownerId: null }] },
-        data: { name, isOnboarded: true, customPaymentInstructions },
+        data: {
+          name,
+          isOnboarded: true,
+          ...(customPaymentInstructions !== undefined ? { customPaymentInstructions } : {}),
+        },
       });
       await tx.user.update({ where: { id: user.id }, data: { companyId: company.id, companyName: company.name } });
     });
