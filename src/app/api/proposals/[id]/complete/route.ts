@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { resolveInvoiceFeeChoice } from '@/lib/invoice-fees';
 import { getCurrentUser } from '@/lib/auth';
 import { sendInvoiceEmail } from '@/lib/email';
+import { createWithInvoiceNumber } from '@/services/InvoiceService';
 import { ensureLeadClient } from '@/services/lead-conversion';
 
 type RouteContext = {
@@ -56,15 +57,6 @@ export async function POST(_req: Request, { params }: RouteContext) {
     return NextResponse.json({ error: 'Invoice already generated for this proposal' }, { status: 400 });
   }
 
-  // Get the last invoice number for this user
-  const lastInvoice = await prisma.invoice.findFirst({
-    where: { userId: proposal.userId },
-    orderBy: { createdAt: 'desc' },
-    select: { invoiceNumber: true },
-  });
-  const nextNumber = (lastInvoice ? Number(lastInvoice.invoiceNumber) || 0 : 0) + 1;
-  const invoiceNumber = nextNumber.toString();
-
   // Parse line items from proposal
   const rawLineItems =
     typeof proposal.lineItems === 'string'
@@ -85,7 +77,7 @@ export async function POST(_req: Request, { params }: RouteContext) {
   dueDate.setDate(dueDate.getDate() + 30); // 30 day payment terms
 
   // Create invoice and update proposal in transaction
-  const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+  const result = await createWithInvoiceNumber(proposal.userId, (invoiceNumber) => prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     let resolvedClientId = proposal.clientId;
     if (!resolvedClientId) {
       if (!proposal.leadId) {
@@ -134,7 +126,7 @@ export async function POST(_req: Request, { params }: RouteContext) {
     });
 
     return { invoice, proposal: updatedProposal };
-  });
+  }));
 
   // Send invoice email
   const dueDays = 30;

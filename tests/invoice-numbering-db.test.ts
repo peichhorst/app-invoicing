@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { config } from 'dotenv';
+import { NextRequest } from 'next/server';
 import { expect, it, vi } from 'vitest';
 
 const { getCurrentUser } = vi.hoisted(() => ({ getCurrentUser: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ getCurrentUser }));
+vi.mock('@/lib/email', () => ({ sendInvoiceEmail: vi.fn(async () => undefined) }));
 
 it.runIf(process.env.RUN_INVOICE_DB_TESTS === '1')(
-  'allocates distinct invoice numbers after gaps and during concurrent draft creation',
+  'allocates distinct invoice numbers across draft, proposal, and contract creation',
   async () => {
     config({ path: '.env.local', quiet: true });
     const url = new URL(process.env.DATABASE_URL ?? '');
@@ -17,6 +19,8 @@ it.runIf(process.env.RUN_INVOICE_DB_TESTS === '1')(
     const { default: prisma } = await import('@/lib/prisma');
     const { createInvoice } = await import('@/services/InvoiceService');
     const { createInvoiceAction } = await import('@/app/dashboard/(with-shell)/invoices/new/actions');
+    const { POST: completeProposal } = await import('@/app/api/proposals/[id]/complete/route');
+    const { POST: convertContract } = await import('@/app/api/contracts/[id]/generate-invoice/route');
     const name = `audit-invoice-${randomUUID()}`;
     const owner = await prisma.user.create({
       data: { name, email: `${name}@example.invalid`, password: 'not-a-login', role: 'OWNER' },
@@ -38,6 +42,23 @@ it.runIf(process.env.RUN_INVOICE_DB_TESTS === '1')(
       const concurrent = await Promise.all([createInvoiceAction(draft), createInvoiceAction(draft)]);
       expect(concurrent.map(({ invoiceNumber }) => invoiceNumber).sort()).toEqual(['INV-10002', 'INV-10003']);
       await expect(createInvoice({ ...manual, invoiceNumber: 'CUSTOM-123' })).rejects.toThrow('already in use');
+
+      const source = { userId: owner.id, clientId: client.id, title: name };
+      const proposal = await prisma.proposal.create({
+        data: { ...source, status: 'SIGNED', total: 10, lineItems: [{ description: name, quantity: 1, rate: 10, amount: 10 }] },
+      });
+      const contract = await prisma.contract.create({
+        data: { ...source, status: 'signed', terms: 'Invoice numbering test' },
+      });
+      const results = await Promise.all([
+        completeProposal(new Request('http://localhost'), { params: Promise.resolve({ id: proposal.id }) }),
+        convertContract(new NextRequest('http://localhost'), { params: Promise.resolve({ id: contract.id }) }),
+      ]);
+      expect(results.map(({ status }) => status)).toEqual([200, 200]);
+      const converted = await Promise.all(results.map((response) => response.json()));
+      expect(converted.map(({ invoiceNumber }) => invoiceNumber).sort()).toEqual(['INV-10004', 'INV-10005']);
+      expect((await prisma.proposal.findUniqueOrThrow({ where: { id: proposal.id } })).invoiceId).toBe(converted[0].invoiceId);
+      expect((await prisma.contract.findUniqueOrThrow({ where: { id: contract.id } })).status).toBe('completed');
     } finally {
       await prisma.invoice.deleteMany({ where: { userId: owner.id } });
       await prisma.company.deleteMany({ where: { ownerId: owner.id } });

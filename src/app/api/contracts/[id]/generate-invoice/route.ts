@@ -2,6 +2,7 @@ import { resolveInvoiceFeeChoice } from '@/lib/invoice-fees';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { createWithInvoiceNumber } from '@/services/InvoiceService';
 
 export async function POST(
   req: NextRequest,
@@ -39,16 +40,6 @@ export async function POST(
       );
     }
 
-    // Get the next invoice number for this user
-    const lastInvoice = await prisma.invoice.findFirst({
-      where: { userId: user.id },
-      orderBy: { invoiceNumber: 'desc' },
-    });
-
-    const nextNumber = lastInvoice
-      ? String(parseInt(lastInvoice.invoiceNumber) + 1).padStart(6, '0')
-      : '000001';
-
     // Calculate amounts from payment milestones or use a default
     let subTotal = 0;
     const invoiceItems: any[] = [];
@@ -80,12 +71,12 @@ export async function POST(
     }
 
     // Create the invoice with nested invoice items
-    const invoice = await prisma.invoice.create({
+    const invoice = await createWithInvoiceNumber(user.id, (invoiceNumber) => prisma.invoice.create({
       data: {
         userId: user.id,
         stripeFeeResponsibility: resolveInvoiceFeeChoice('default', user.company?.stripeFeeResponsibility),
         clientId: contract.clientId || '',
-        invoiceNumber: nextNumber,
+        invoiceNumber,
         title: contract.title,
         status: 'DRAFT',
         issueDate: new Date(),
@@ -100,7 +91,7 @@ export async function POST(
           create: invoiceItems,
         },
       },
-    });
+    }));
 
     // Update contract status to completed
     await prisma.contract.update({

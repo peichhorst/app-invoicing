@@ -185,61 +185,34 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<Invoice>
   const shortCode = await generateUniqueShortCode(prisma);
   
   const manualInvoiceNumber = input.invoiceNumber?.trim() || '';
-  const maxAttempts = manualInvoiceNumber ? 1 : 5;
-  let newInvoice: Invoice | null = null;
-  let invoiceNumber = manualInvoiceNumber;
-  let lastError: unknown = null;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    if (!invoiceNumber) {
-      invoiceNumber = await generateInvoiceNumber(input.userId);
-    }
-    try {
-      // Create invoice with calculated totals
-      // Note: For mock implementation, we'll handle this as a series of operations
-      // since our mock doesn't fully support transactions
-      newInvoice = await prisma.invoice.create({
-        data: {
-          userId: input.userId,
-          clientId: input.clientId,
-          invoiceNumber,
-          title: input.title || `Invoice ${invoiceNumber}`,
-          status: input.status || 'DRAFT',
-          issueDate: input.issueDate,
-          dueDate: input.dueDate || null,
-          notes: input.notes,
-          pdfUrl: null, // Initialize as null, will be populated when sent
-          shortCode,
-          subTotal: totals.subTotal,
-          taxRate: 0, // Tax rate is handled at item level
-          taxAmount: totals.taxAmount,
-          total: totals.total,
-          sentCount: input.sendEmail !== false ? 1 : 0,
-          stripeFeeResponsibility,
-          recurring: Boolean(input.recurring),
-          recurringInterval: input.recurringInterval || null,
-          recurringDayOfMonth: input.recurringDayOfMonth || null,
-          recurringDayOfWeek: input.recurringDayOfWeek || null,
-          nextOccurrence: input.nextOccurrence || null,
-        },
-      });
-      break;
-    } catch (error) {
-      lastError = error;
-      if (!isInvoiceNumberConflict(error)) {
-        throw error;
-      }
-      if (manualInvoiceNumber) {
-        throw new Error(`Invoice number "${manualInvoiceNumber}" is already in use.`);
-      }
-      invoiceNumber = '';
-    }
-  }
-
-  if (!newInvoice) {
-    if (lastError) throw lastError;
-    throw new Error('Failed to allocate a unique invoice number.');
-  }
+  const newInvoice: Invoice = await createWithInvoiceNumber(input.userId, (invoiceNumber) =>
+    prisma.invoice.create({
+      data: {
+        userId: input.userId,
+        clientId: input.clientId,
+        invoiceNumber,
+        title: input.title || `Invoice ${invoiceNumber}`,
+        status: input.status || 'DRAFT',
+        issueDate: input.issueDate,
+        dueDate: input.dueDate || null,
+        notes: input.notes,
+        pdfUrl: null, // Initialize as null, will be populated when sent
+        shortCode,
+        subTotal: totals.subTotal,
+        taxRate: 0, // Tax rate is handled at item level
+        taxAmount: totals.taxAmount,
+        total: totals.total,
+        sentCount: input.sendEmail !== false ? 1 : 0,
+        stripeFeeResponsibility,
+        recurring: Boolean(input.recurring),
+        recurringInterval: input.recurringInterval || null,
+        recurringDayOfMonth: input.recurringDayOfMonth || null,
+        recurringDayOfWeek: input.recurringDayOfWeek || null,
+        nextOccurrence: input.nextOccurrence || null,
+      },
+    }),
+    manualInvoiceNumber,
+  );
 
   // Create invoice items
   for (const item of input.items) {
@@ -421,6 +394,29 @@ export async function deleteInvoice(id: string): Promise<void> {
   await prisma.invoice.delete({
     where: { id },
   });
+}
+
+/**
+ * Retry the entire invoice write if another request claims its automatic number.
+ * The callback must roll back any related writes when invoice creation fails.
+ */
+export async function createWithInvoiceNumber<T>(
+  userId: string,
+  create: (invoiceNumber: string) => Promise<T>,
+  manualInvoiceNumber = '',
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    const invoiceNumber = manualInvoiceNumber || await generateInvoiceNumber(userId);
+    try {
+      return await create(invoiceNumber);
+    } catch (error) {
+      if (!isInvoiceNumberConflict(error)) throw error;
+      if (manualInvoiceNumber) {
+        throw new Error(`Invoice number "${manualInvoiceNumber}" is already in use.`);
+      }
+      if (attempt === 5) throw error;
+    }
+  }
 }
 
 /**
