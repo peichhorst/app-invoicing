@@ -1815,8 +1815,9 @@ export default function CompanySettings(props: CompanySettingsProps) {
                     </span>
                   </div>
                   <div className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
-                    <p className="text-sm text-zinc-900">Make checks payable to <strong>{computedMailToValue}</strong>.</p>
-                    <div className="mt-3 space-y-1 text-sm text-gray-700">
+                    <p className="text-sm text-zinc-900">Make Checks Payable To:</p>
+                    <div className="mt-1 space-y-1 text-sm text-gray-700">
+                      <div><strong>{computedMailToValue}</strong></div>
                       {addressLine1 && <div>{addressLine1}</div>}
                       {addressLine2 && <div>{addressLine2}</div>}
                       {(city || stateValue || postalCode) && (

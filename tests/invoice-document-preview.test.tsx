@@ -22,8 +22,8 @@ describe('invoice document preview', () => {
     expect(markup).not.toContain('No notes added.');
   });
   it.each([
-    [true, null, 'Make checks payable to Studio.'],
-    [true, 'Studio LLC', 'Make checks payable to Studio LLC.'],
+    [true, null, 'Make Checks Payable To:</p><p>Studio</p>'],
+    [true, 'Studio LLC', 'Make Checks Payable To:</p><p>Studio LLC</p>'],
     [false, 'Studio LLC', null],
   ] as const)('renders the configured check payee only when checks are enabled', (enabled, payee, expected) => {
     const company = { name: 'Studio', mailToAddressEnabled: enabled, mailToAddressTo: payee };
@@ -31,7 +31,15 @@ describe('invoice document preview', () => {
     const markup = renderToStaticMarkup(<DocumentPreview type="invoice" company={company} lineItems={[]}
       totals={{ subtotal: 12, total: 12 }} paymentMethods={paymentMethods} />);
     if (expected) expect(markup).toContain(expected);
-    else expect(markup).not.toContain('Make checks payable to');
+    else expect(markup).not.toContain('Make Checks Payable To:');
     expect(markup).not.toContain('Old personal payee');
   });
+});
+
+it('renders multiline line-item descriptions with wrapping and preserved line breaks', () => {
+  const description = 'Website design\nIncludes two review rounds';
+  const markup = renderToStaticMarkup(<DocumentPreview type="invoice"
+    lineItems={[{ description, quantity: 1, rate: 100, amount: 100 }]}
+    totals={{ subtotal: 100, total: 100 }} />);
+  expect(markup).toMatch(/<td[^>]*whitespace-pre-wrap[^>]*>Website design\nIncludes two review rounds<\/td>/);
 });

@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useId, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { addMonths, format } from 'date-fns';
 import { GripVertical, Plus } from 'lucide-react';
 import { productLineValues, compatibleInvoiceProducts, productInvoiceInterval, type InvoiceProductOption } from '@/lib/invoice-products';
 import { resolveInvoiceFeeChoice, type InvoiceFeeChoice } from '@/lib/invoice-fees';
@@ -185,7 +186,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [isPending, startTransition] = useTransition();
   const [savingStatus, setSavingStatus] = useState<string | null>(null);
-  const [dueEnabled, setDueEnabled] = useState(true);
+  const dueDateInputId = useId();
   const [planTier, setPlanTier] = useState<string | null>(null);
   const [planLoading, setPlanLoading] = useState(true);
   const [assignableUsers, setAssignableUsers] = useState<AssignableUserOption[]>([]);
@@ -200,25 +201,13 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
 
   const defaultDates = useMemo(() => {
     const today = new Date();
-    const dueDate = new Date(today);
-    const nextMonthBase = new Date(today);
-    nextMonthBase.setDate(1);
-    nextMonthBase.setMonth(nextMonthBase.getMonth() + 1);
-    const daysNextMonth = new Date(nextMonthBase.getFullYear(), nextMonthBase.getMonth() + 1, 0).getDate();
-    dueDate.setFullYear(nextMonthBase.getFullYear());
-    dueDate.setMonth(nextMonthBase.getMonth());
-    dueDate.setDate(Math.min(today.getDate(), daysNextMonth));
-    const format = (date: Date) => {
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    };
     return {
-      issueDate: format(today),
-      dueDate: format(dueDate),
+      issueDate: format(today, 'yyyy-MM-dd'),
+      dueDate: format(addMonths(today, 1), 'yyyy-MM-dd'),
     };
   }, []);
+  const initialDueDate = config.initialValues?.dueDate ?? defaultDates.dueDate;
+  const [dueEnabled, setDueEnabled] = useState(Boolean(initialDueDate));
 
   const defaultRecurringDay = useMemo(() => {
     const date = new Date(defaultDates.issueDate);
@@ -245,7 +234,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
       description: '',
       scope: '',
       issueDate: defaultDates.issueDate,
-      dueDate: defaultDates.dueDate,
+      dueDate: initialDueDate,
       validUntil: config.showValidUntil
         ? (() => {
             const date = new Date();
@@ -349,7 +338,7 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
       description: config.initialValues.description ?? '',
       scope: config.initialValues.scope ?? '',
       issueDate: config.initialValues.issueDate ?? defaultDates.issueDate,
-      dueDate: config.initialValues.dueDate ?? '',
+      dueDate: initialDueDate,
       validUntil: config.initialValues.validUntil ?? '',
       notes: config.initialValues.notes ?? '',
       recurringEnabled:
@@ -381,8 +370,8 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
               },
             ],
     });
-    setDueEnabled(Boolean(config.initialValues.dueDate));
-  }, [config.initialValues, config.alwaysRecurring, config.enableTax, config.type, defaultDates.issueDate, defaultRecurringDay, reset]);
+    setDueEnabled(Boolean(initialDueDate));
+  }, [config.initialValues, config.alwaysRecurring, config.enableTax, config.type, defaultDates.issueDate, defaultRecurringDay, initialDueDate, reset]);
 
   useEffect(() => {
     if (!config.allowLeadSelection) return;
@@ -969,7 +958,11 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-sm font-medium text-zinc-700">
-                      <span>{config.showValidUntil ? 'Valid Until' : 'Due Date'}</span>
+                      {config.showValidUntil || dueEnabled ? (
+                        <label htmlFor={dueDateInputId}>{config.showValidUntil ? 'Valid Until' : 'Due Date'}</label>
+                      ) : (
+                        <span>Due Date</span>
+                      )}
                       {!config.showValidUntil && (
                         <>
                           {dueEnabled ? (
@@ -977,18 +970,20 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                               type="button"
                               onClick={() => {
                                 setDueEnabled(false);
-                                setValue('dueDate', '');
+                                setValue('dueDate', '', { shouldDirty: true, shouldValidate: true });
                               }}
-                              className="text-xs font-medium text-rose-600 hover:text-rose-700"
+                              className="text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:underline"
                             >
-                              No Due Date
+                              Remove due date
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => {
                                 setDueEnabled(true);
-                                setValue('dueDate', defaultDates.dueDate);
+                                const issueDate = parseLocalDateInput(dueDateMin);
+                                const nextDueDate = issueDate ? format(addMonths(issueDate, 1), 'yyyy-MM-dd') : defaultDates.dueDate;
+                                setValue('dueDate', nextDueDate, { shouldDirty: true, shouldValidate: true });
                               }}
                               className="text-xs font-medium text-purple-600 hover:text-purple-700"
                             >
@@ -1001,13 +996,16 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                     {config.showValidUntil ? (
                       <input
                         type="date"
+                        id={dueDateInputId}
                         {...register('validUntil')}
                         className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                       />
                     ) : dueEnabled ? (
                       <input
                         type="date"
+                        id={dueDateInputId}
                         {...register('dueDate')}
+                        defaultValue={watchedDueDate}
                         min={dueDateMin}
                         className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                       />
@@ -1125,13 +1123,13 @@ export function DocumentEditor({ config }: { config: DocumentEditorConfig }) {
                               </label>
                             )}
                           </div>
-                          <input
-                            type="text"
+                          <textarea
+                            rows={3}
                             {...register(`items.${index}.description` as const)}
                             aria-label={`Description ${index + 1}`}
                             readOnly={supportsProducts && Boolean(item?.productId)}
                             defaultValue={field.description}
-                            className="w-full rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                            className="w-full resize-y rounded-xl border border-zinc-200 px-3 py-2 text-sm shadow-sm focus:border-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
                             placeholder="Service, product, consultation, etc."
                           />
                           {itemErrors?.description && (

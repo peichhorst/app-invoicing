@@ -268,7 +268,8 @@ export default function DocumentPreview({
                         <div className="rounded-lg border border-zinc-200 bg-white p-3">
                           <p className="text-xs font-semibold uppercase tracking-wide text-zinc-700">Check</p>
                           <div className="mt-2 space-y-1 text-sm text-zinc-700">
-                            <p>Make checks payable to {checkToLines[0]}.</p>
+                            <p>Make Checks Payable To:</p>
+                            <p>{checkToLines[0]}</p>
                             {checkToLines.slice(1).map((line) => (
                               <p key={line}>{line}</p>
                             ))}

@@ -52,7 +52,8 @@ test('anonymous visitor previews and downloads a PDF without posting invoice det
   await page.getByLabel('Check payee', { exact: true }).fill('Sample Studio LLC');
   await expect(preview).toContainText('@sample-studio');
   await expect(preview).toContainText('billing@example.invalid');
-  await expect(preview).toContainText('Make checks payable to Sample Studio LLC.');
+  await expect(preview.getByText('Make Checks Payable To:', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Sample Studio LLC', { exact: true })).toBeVisible();
 
 
   await page.setViewportSize({ width: 390, height: 900 });

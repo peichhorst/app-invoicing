@@ -25,6 +25,7 @@ Recurring invoices and automatic recurring-payment setup are available to paid P
 ### Header Information
 - Invoice title, shown consistently in live preview, public view, dashboard detail, and generated PDF
 - Invoice number (automatically generated or custom). Automatic `INV-` numbers advance from the highest existing numeric `INV-` number on the account, even if earlier invoices were deleted. Invoices generated from proposals and contracts use the same sequence. A custom number must be unique on the account.
+- Write line-item descriptions in a multiline field. Text wraps while you type, and line breaks carry through to the preview and PDF.
 - Invoice date and due date
 - Client contact information
 - Your company details and logo
@@ -124,6 +125,7 @@ When both payment links are available, the invoice email stacks **Pay Invoice On
 - Stripe webhook handling now includes secret-resolution fallback (platform and stored account secrets) and can create a fallback payment row from `invoiceId` metadata on `payment_intent.succeeded` when a pre-created payment row is missing.
 - It uses Company Settings payment values first, with user-level profile values as fallback.
 - Issue date and due date in live preview are parsed as local calendar dates to avoid timezone day-shift.
+- New invoices start with a due date one calendar month after the default issue date, including when opened with a client already selected. Select **Remove due date** to clear it from the form and preview. **Set due date** adds a date one calendar month after the current issue date.
 - The preview header shows the company logo (when a logo URL is configured).
 - In invoice mode, the live preview header shows an invoice number line only when a real invoice number exists.
 - Preview and email PDF now share a common invoice presentation mapping utility for payment method resolution (company-first fallback, pay-link visibility, Venmo/Zelle/Check ordering, and no-method fallback message).
@@ -132,6 +134,7 @@ When both payment links are available, the invoice email stacks **Pay Invoice On
 - Invoice phone numbers now use a shared display format across preview and email/PDF contexts (US numbers shown as `(###) ###-####`, with graceful fallback for other formats).
 - On Free plan workspaces, preview shows **Powered by ClientWave** directly below "Thank you for your business!"
 - In the invoice creator layout, the **Save Without Sending** and **Send Invoice** buttons are positioned below the preview section.
+- When check payments are enabled, **Make Checks Payable To:** appears on its own line above the payee name and any mailing address lines in the invoice preview, PDF, public invoice, and invoice email.
 - Invoice and recurring-invoice previews stay in the inline editor preview, while the emailed/attached PDF applies the same payment-method visibility and ordering rules (Pay Invoice line, then Venmo / Zelle / Check columns).
 - In invoice mode, the live preview now shows a small **Preview** badge above the main preview container, and the check-payment card label reads **Check**.
 - For recurring invoices, the live preview now shows recurring payment terms (for example monthly terms), and the same recurring terms are included in emailed/downloaded PDFs.

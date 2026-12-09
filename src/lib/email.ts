@@ -683,7 +683,8 @@ export async function sendInvoiceEmail(
   const showMailBlock = checkEnabled && checkToLines.length > 0;
   const mailBlock = showMailBlock
     ? `<div style="margin-top:8px; padding:8px; border:1px solid #eee; border-radius:6px; background:#fff;">
-         <p style="margin:0; color:#444;">Make checks payable to <strong>${escapeHtml(checkToLines[0])}</strong>.</p>
+         <p style="margin:0; color:#444;">Make Checks Payable To:</p>
+         <p style="margin:0; color:#444;"><strong>${escapeHtml(checkToLines[0])}</strong></p>
          ${checkToLines.slice(1).map((line) => `<p style="margin:0; color:#444;">${escapeHtml(line)}</p>`).join('')}
        </div>`
     : '';

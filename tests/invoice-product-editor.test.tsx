@@ -5,7 +5,6 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/components/invoicing/useClientOptions', () => ({ useClientOptions: () => ({ clients: [], loading: false, error: null }) }));
 vi.mock('@/components/invoicing/useLeadOptions', () => ({ useLeadOptions: () => ({ leads: [], loading: false, error: null }) }));
 vi.mock('@/components/ClientForm', () => ({ ClientForm: () => null }));
-vi.mock('@/components/invoicing/DocumentPreview', () => ({ default: () => null }));
 import { DocumentEditor, type DocumentEditorConfig } from '@/components/invoicing/DocumentEditor';
 vi.stubGlobal('React', React);
 afterAll(() => { vi.unstubAllGlobals(); });
@@ -42,5 +41,29 @@ describe('product selection in document editors', () => {
   it('offers explicit future billing changes while editing a recurring invoice', () => {
     const markup = renderToStaticMarkup(<DocumentEditor config={{ ...config('recurring-invoice'), initialValues: { recurringEnabled: true } }} />);
     expect(markup).toContain('Apply these invoice settings to future recurring invoices');
+  });
+});
+
+describe('invoice due dates', () => {
+  it.each([undefined, { clientId: 'client-1' }])('shows the default due date with initial values %j', (initialValues) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 31, 12));
+      const markup = renderToStaticMarkup(<DocumentEditor config={{ ...config('invoice'), initialValues }} />);
+      expect(markup).toMatch(/name="dueDate"[^>]*value="2026-02-28"/);
+      expect(markup).toContain('February 28, 2026');
+      expect(markup).toContain('Remove due date');
+      expect(markup).not.toContain('No due date set');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps an explicitly undated invoice undated when editing', () => {
+    const markup = renderToStaticMarkup(<DocumentEditor config={{ ...config('invoice'), initialValues: { dueDate: '' } }} />);
+    expect(markup).toContain('No due date set');
+    expect(markup).toContain('Set due date');
+    expect(markup).not.toContain('name="dueDate"');
+    expect(markup).not.toContain('Due: ');
   });
 });

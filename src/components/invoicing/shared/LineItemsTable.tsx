@@ -42,7 +42,7 @@ export default function LineItemsTable({ items }: LineItemsTableProps) {
         <tbody className="divide-y divide-gray-200 bg-white">
           {items.map((item, index) => (
             <tr key={index} className="hover:bg-gray-50 transition-colors">
-              <td className="px-4 py-3 text-sm text-gray-900">{item.description}</td>
+              <td className="px-4 py-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-gray-900">{item.description}</td>
               <td className="px-4 py-3 text-right text-sm text-gray-700">{item.quantity}</td>
               <td className="px-4 py-3 text-right text-sm text-gray-700">
                 {formatCurrency(item.rate)}

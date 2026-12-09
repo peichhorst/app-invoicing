@@ -253,7 +253,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
                 return (
                   <tr key={item.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 text-sm text-gray-900">{item.description || item.name}</td>
+                    <td className="px-6 py-4 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-gray-900">{item.description || item.name}</td>
                     <td className="px-6 py-4 text-right text-sm text-gray-700">{quantity}</td>
                     <td className="px-6 py-4 text-right text-sm text-gray-700">{formatCurrency(unitPrice)}</td>
                     <td className="px-6 py-4 text-right text-sm text-gray-700">{rate}%</td>

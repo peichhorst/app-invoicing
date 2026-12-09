@@ -341,8 +341,9 @@ export default async function ViewInvoicePage({ params, searchParams }: ViewInvo
               {paymentMethods.customInstructions && <p className="whitespace-pre-wrap break-words text-sm text-gray-700">{paymentMethods.customInstructions}</p>}
               {showMailBlock && (
                 <div className="space-y-2">
-                  <p className="text-sm font-semibold text-gray-900">Make checks payable to {mailToLines[0]}.</p>
+                  <p className="text-sm font-semibold text-gray-900">Make Checks Payable To:</p>
                   <div className="text-sm text-gray-700">
+                    <p>{mailToLines[0]}</p>
                     {mailToLines.slice(1).map((line) => (
                       <p key={line}>{line}</p>
                     ))}

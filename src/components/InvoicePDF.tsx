@@ -497,7 +497,8 @@ export const InvoicePDF = ({ invoice, client, user, portalLink, publicInvoice = 
                     }
                   >
                     <Text style={styles.paymentTitle}>Check</Text>
-                    <Text style={styles.paymentValue}>Make checks payable to {checkToLines[0]}.</Text>
+                    <Text style={styles.paymentValue}>Make Checks Payable To:</Text>
+                    <Text style={styles.paymentValue}>{checkToLines[0]}</Text>
                     {checkToLines.slice(1).map((line: string, idx: number) => (
                       <Text key={`${line}-${idx}`} style={styles.paymentValue}>
                         {line}

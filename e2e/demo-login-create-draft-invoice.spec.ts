@@ -45,7 +45,8 @@ test.describe('Demo invoice flow @demo', () => {
     });
 
     await page.locator('input[name="title"]').fill('Demo Invoice');
-    await page.locator('input[name="items.0.description"]').fill('Demo service package');
+    await page.getByRole('button', { name: 'Add line item', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Description 1', exact: true }).fill('Demo service package');
     await page.locator('input[name="items.0.unitPrice"]').fill('250');
     await page.locator('input[name="items.0.quantity"]').fill('1');
 

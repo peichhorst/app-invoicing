@@ -40,7 +40,8 @@ test.describe('Auth + Invoicing @regression', () => {
       await clientSelect.selectOption({ index: 1 });
     });
 
-    await page.locator('input[name="items.0.description"]').fill('E2E service line item');
+    await page.getByRole('button', { name: 'Add line item', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Description 1', exact: true }).fill('E2E service line item\nSecond line of detail');
     await page.locator('input[name="items.0.unitPrice"]').fill('100');
     await page.locator('input[name="items.0.quantity"]').fill('1');
 

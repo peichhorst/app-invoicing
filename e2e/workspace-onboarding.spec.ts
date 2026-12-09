@@ -105,10 +105,11 @@ test.describe('Required workspace setup', () => {
     const checks = page.getByRole('checkbox', { name: 'Accept checks by mail' });
     await expect(page.locator('.company-settings-form').getByRole('button', { name: 'Save', exact: true })).toBeEnabled({ timeout: 30_000 });
     await checks.check();
-    await expect(page.getByText('Make checks payable to Existing Workspace.')).toBeVisible();
+    await expect(page.getByText('Make Checks Payable To:', { exact: true })).toBeVisible();
+    await expect(page.locator('strong').getByText('Existing Workspace', { exact: true })).toBeVisible();
     await page.getByRole('radio', { name: 'Custom Name' }).check();
     await page.getByLabel('Custom check payee').fill('Robin Services LLC');
-    await expect(page.getByText('Make checks payable to Robin Services LLC.')).toBeVisible();
+    await expect(page.locator('strong').getByText('Robin Services LLC', { exact: true })).toBeVisible();
     const save = async (expectedPayee: string | null) => {
       const form = page.locator('.company-settings-form');
       const invalid = await form.locator('input:invalid, select:invalid').evaluateAll(fields =>

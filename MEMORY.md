@@ -13,6 +13,9 @@
 - Message recipient lists are stored as JSON-encoded strings with parse/serialize helpers.
 
 ## Latest Update
+2026-12-09: Made invoice line-item descriptions multiline and preserved manual line breaks in the preview and invoice details.
+2026-12-09: Clarified the invoice due-date controls, preserved the default for preselected clients, and corrected month-end defaults.
+2026-12-09: Put the check payment heading on its own line above the payee and mailing address across invoice views and Business Settings.
 2026-11-25: Replaced the landing-page hero’s personal dashboard image with a real capture from the fictional Jordan Lee / Northstar Creative Studio trial workspace; recorded a clean WebM walkthrough and poster in session storage.
 2026-08-18: Fixed superadmin manual Pro grants to use unique per-workspace markers, preventing one owner's plan change from colliding with or reverting another owner's plan.
 2026-07-22: Recovered the failed Windows npm install by running the repo-native pnpm workflow inside Ubuntu and upgraded the local Vercel CLI dependency to 56.5.0.
@@ -723,3 +726,11 @@ User explicitly requested auditing confirmation, moving the column beside Name a
 - 2026-11-30: User explicitly authorized deployment of the new public tool and settings changes after stacking the form/preview/download/CTA in one column. Desktop/mobile and anonymous E2E PASS. Production migration 20261130000000_add_custom_payment_instructions applied successfully using only DATABASE_URL in memory via scoped Vercel API and full TLS verification with official Supabase CA; only schema/migration metadata accessed. Broad environment export and business-table hashing were auto-review rejected; narrower approved approach resolved both. Next: cloud build, promote, live anonymous PDF and health checks.
 
 - 2026-11-30: Deployed the single-column free invoice generator plus completed optional payment instructions/settings as dpl_G1uMk1oJnKozVHKnAMqGEVi6WQos (Ready, promoted to www.clientwave.app). Production migration 20261130000000_add_custom_payment_instructions verified. Cloud compilation/TypeScript/162 pages PASS; live anonymous desktop/mobile form->preview->download order and real PDF contents PASS with no app write requests/page errors. Database health 200/ok=true and signed-out session/company 401 PASS. All 81 targeted local regressions, anonymous E2E and settings/onboarding fixture checks PASS. No customer/business records were read or changed by migration/smoke checks; no emails or payments sent.
+2026-12-08: Reconciled local Docker PostgreSQL to the configured host port 5433 and restarted Next.js. A read-only Prisma SELECT 1 and /api/health/db both passed.
+2026-12-08: Initialized the empty local clientwave_dev database via Prisma db push after the legacy DATETIME migration failed on PostgreSQL; verified registration (202), unconfirmed login (403), confirmation (200), and replay (400) with external email temporarily disabled and restored afterward.
+2026-12-08: Updated the login page to use Google's rendered sign-in button and documented localhost OAuth setup. ESLint and the local login route passed. Live Google account sign-in awaits verification.
+2026-12-08: Changed automatic draft invoice numbering to advance from the highest existing numeric INV- number and retry concurrent collisions. Local numbering and invoice persistence tests passed.
+2026-12-08: Unified automatic numbering for regular invoices, signed proposals and signed contracts; 16 local invoice tests passed.
+2026-12-08: Added a five-collision fixture for regular New Invoice saves and made retries advance beyond the last rejected automatic number. All 16 targeted tests passed.
+2026-12-08: Moved the invoice-list trash button beside Email and standardized action icon and control sizes.
+2026-12-08: Updated invoice emails to stack payment and client portal buttons on mobile; the local invoice email suite passed.

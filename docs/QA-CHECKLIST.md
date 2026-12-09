@@ -841,3 +841,26 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 ### Invoice email buttons
 
 - PASS (local): The mocked outbound invoice email includes both links and the mobile stacking rule. The receipt and invoice email tests passed.
+
+## Invoice check payment layout (2026-12-09)
+
+- Change tested ? The check payment heading, payee, and mailing address appear on separate lines in invoice views.
+- Validation performed ? Rendered a check-enabled PDF and verified the heading, payee, and street line occupy consecutive rows. Ran the invoice preview, free invoice, display, and receipt suites.
+- Result ? PASS. All 38 targeted tests passed. Browser E2E was not run.
+- Regressions found ? None in the targeted checks.
+
+## Invoice editor due date (2026-12-09)
+
+- Change tested ? Default due date, preselected-client creation, and editing an invoice with no saved due date.
+- Validation performed ? Rendered the form and live preview with a January 31 issue date and verified February 28 appears in both. Verified that an explicitly undated invoice shows the empty state.
+- Result ? PASS. All 18 targeted tests passed. Browser end-to-end validation was not run.
+- Regressions found ? None in the targeted checks.
+- Manual flow ? Open a new invoice from a client, change the due date, then use **Remove due date** and **Set due date**. Confirm the preview follows each change. Save and reopen the invoice to verify the saved date.
+
+## Multiline invoice descriptions (2026-12-09)
+
+- Change tested ? Line-item descriptions wrap in the editor, and manual line breaks appear in the preview and PDF.
+- Validation performed ? Ran 26 targeted tests and inspected the text layout of a generated PDF containing a two-line description.
+- Result ? PASS. Browser end-to-end validation was not run.
+- Regressions found ? None in the targeted checks.
+- Manual flow ? Add a line item in a new invoice, enter a long description with a manual line break, and check the preview. Save and reopen the invoice to confirm both lines remain.
