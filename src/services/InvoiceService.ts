@@ -405,8 +405,9 @@ export async function createWithInvoiceNumber<T>(
   create: (invoiceNumber: string) => Promise<T>,
   manualInvoiceNumber = '',
 ): Promise<T> {
+  let minimumSequence = BigInt(1);
   for (let attempt = 1; ; attempt += 1) {
-    const invoiceNumber = manualInvoiceNumber || await generateInvoiceNumber(userId);
+    const invoiceNumber = manualInvoiceNumber || await generateInvoiceNumber(userId, minimumSequence);
     try {
       return await create(invoiceNumber);
     } catch (error) {
@@ -415,6 +416,7 @@ export async function createWithInvoiceNumber<T>(
         throw new Error(`Invoice number "${manualInvoiceNumber}" is already in use.`);
       }
       if (attempt === 5) throw error;
+      minimumSequence = BigInt(invoiceNumber.slice('INV-'.length)) + BigInt(1);
     }
   }
 }
@@ -422,13 +424,13 @@ export async function createWithInvoiceNumber<T>(
 /**
  * Allocate the next automatic invoice number after the highest existing sequence.
  */
-export async function generateInvoiceNumber(userId: string): Promise<string> {
+export async function generateInvoiceNumber(userId: string, minimumSequence = BigInt(1)): Promise<string> {
   const invoices = await prisma.invoice.findMany({
     where: { userId, invoiceNumber: { startsWith: 'INV-' } },
     select: { invoiceNumber: true },
   });
 
-  let highest = BigInt(0);
+  let highest = minimumSequence - BigInt(1);
   for (const { invoiceNumber } of invoices) {
     const match = /^INV-([0-9]+)$/.exec(invoiceNumber);
     if (!match) continue;

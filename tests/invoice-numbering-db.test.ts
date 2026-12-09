@@ -33,6 +33,10 @@ it.runIf(process.env.RUN_INVOICE_DB_TESTS === '1')(
       const client = await prisma.client.create({ data: { companyId: company.id, companyName: name } });
       const items = [{ name, description: name, quantity: 1, unitPrice: 10, taxRate: 0 }];
       const manual = { userId: owner.id, clientId: client.id, issueDate: new Date(), items, sendEmail: false };
+      // Seven existing invoices make the old count-based allocator try 8 through 12.
+      for (let sequence = 8; sequence <= 12; sequence += 1) {
+        await createInvoice({ ...manual, invoiceNumber: `INV-${String(sequence).padStart(4, '0')}` });
+      }
       await createInvoice({ ...manual, invoiceNumber: 'INV-9999' });
       await createInvoice({ ...manual, invoiceNumber: 'CUSTOM-123' });
 

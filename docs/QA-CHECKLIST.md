@@ -831,3 +831,4 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 - PASS (local PostgreSQL): The draft save action generated consecutive numbers above the highest existing numeric invoice number, handled two simultaneous saves, and rejected a duplicate custom number.
 - Validation command: `RUN_INVOICE_DB_TESTS=1 pnpm exec vitest run tests/invoice-numbering-db.test.ts tests/invoice-product-persistence.test.ts`
 - PASS (local PostgreSQL): A signed proposal and signed contract converted concurrently after regular draft saves, received distinct numbers from the shared sequence, and updated their source records.
+- PASS (local PostgreSQL): Regular New Invoice saves succeeded with a fixture that occupies all five candidates issued by the former count-based allocator. Automatic retries advance past a rejected number.
