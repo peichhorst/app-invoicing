@@ -192,7 +192,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<Invoice>
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (!invoiceNumber) {
-      invoiceNumber = await generateInvoiceNumber(input.userId, attempt);
+      invoiceNumber = await generateInvoiceNumber(input.userId);
     }
     try {
       // Create invoice with calculated totals
@@ -424,15 +424,24 @@ export async function deleteInvoice(id: string): Promise<void> {
 }
 
 /**
- * Generate a unique invoice number for a user
+ * Allocate the next automatic invoice number after the highest existing sequence.
  */
-export async function generateInvoiceNumber(userId: string, offset = 0): Promise<string> {
-  const count = await prisma.invoice.count({
-    where: { userId }
+export async function generateInvoiceNumber(userId: string): Promise<string> {
+  const invoices = await prisma.invoice.findMany({
+    where: { userId, invoiceNumber: { startsWith: 'INV-' } },
+    select: { invoiceNumber: true },
   });
-  
-  // Generate a sequential invoice number with prefix
-  return `INV-${String(count + 1 + offset).padStart(4, '0')}`;
+
+  let highest = BigInt(0);
+  for (const { invoiceNumber } of invoices) {
+    const match = /^INV-([0-9]+)$/.exec(invoiceNumber);
+    if (!match) continue;
+
+    const sequence = BigInt(match[1]);
+    if (sequence > highest) highest = sequence;
+  }
+
+  return `INV-${String(highest + BigInt(1)).padStart(4, '0')}`;
 }
 
 /**

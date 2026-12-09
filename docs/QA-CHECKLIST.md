@@ -825,3 +825,8 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 
 - PASS (local): ESLint passed for AuthPageClient.tsx and the /login route returned HTTP 200.
 - Pending: Open /login in Chrome, select Google's rendered button, complete account selection, and confirm the account lands in the local workspace or on the email verification screen when required.
+
+### Automatic invoice numbering
+
+- PASS (local PostgreSQL): The draft save action generated consecutive numbers above the highest existing numeric invoice number, handled two simultaneous saves, and rejected a duplicate custom number.
+- Validation command: `RUN_INVOICE_DB_TESTS=1 pnpm exec vitest run tests/invoice-numbering-db.test.ts tests/invoice-product-persistence.test.ts`

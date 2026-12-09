@@ -24,7 +24,7 @@ Recurring invoices and automatic recurring-payment setup are available to paid P
 
 ### Header Information
 - Invoice title, shown consistently in live preview, public view, dashboard detail, and generated PDF
-- Invoice number (automatically generated or custom)
+- Invoice number (automatically generated or custom). Automatic `INV-` numbers advance from the highest existing numeric `INV-` number on the account, even if earlier invoices were deleted. A custom number must be unique on the account.
 - Invoice date and due date
 - Client contact information
 - Your company details and logo
