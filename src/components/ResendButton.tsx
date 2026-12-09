@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Check, LoaderCircle, Mail } from 'lucide-react';
 
 type Props = {
   invoiceId: string;
@@ -64,23 +65,21 @@ export function ResendButton({ invoiceId, hasBeenSent }: Props) {
     : 'Send invoice';
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="relative flex items-center justify-center">
       <button
         type="button"
         onClick={handleClick}
         disabled={sending}
-        className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50 disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand-primary-200 bg-white text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50 disabled:cursor-not-allowed disabled:opacity-50"
         title={buttonTitle}
       >
-        <span aria-hidden="true">
-          {sending ? (
-            <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand-primary-200 border-t-brand-primary-700" />
-          ) : showSuccessCheck ? (
-            '\u2713'
-          ) : (
-            '\u2709'
-          )}
-        </span>
+        {sending ? (
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+        ) : showSuccessCheck ? (
+          <Check className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Mail className="h-4 w-4" aria-hidden="true" />
+        )}
         <span className="sr-only">{buttonSrLabel}</span>
       </button>
 
@@ -122,7 +121,7 @@ export function ResendButton({ invoiceId, hasBeenSent }: Props) {
       )}
 
       {error && (
-        <span className="text-xs text-rose-600" aria-live="polite">
+        <span className="absolute top-full z-10 mt-1 whitespace-nowrap rounded bg-white px-1 text-xs text-rose-600 shadow-sm" aria-live="polite">
           {error}
         </span>
       )}

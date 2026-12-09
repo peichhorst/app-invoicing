@@ -703,31 +703,18 @@ export async function sendInvoiceEmail(
       }${typeof achFeeConfig.maxCents === 'number' ? ` (max ${formatUsdCents(achFeeConfig.maxCents)})` : ''}`
     : '';
   const hasStripeCredentials = Boolean(stripeAccountId && stripePublishableKey);
+  const paymentActionStyle = `background:${buttonColor}; color:${buttonTextColor}; padding:12px 24px; margin:0 8px 8px 0; min-width:150px; text-align:center; text-decoration:none; border-radius:8px; display:inline-block; font-weight:700;`;
   const payOnlineButton = hasStripeCredentials
-    ? `<a
-          href="${payUrl}"
-          style="background:${buttonColor}; color:${buttonTextColor}; padding:12px 24px; text-decoration:none; border-radius:8px; display:inline-block; font-weight:700;"
-        >
-          Pay Invoice Online
-        </a>`
+    ? `<a class="invoice-payment-action" href="${payUrl}" style="${paymentActionStyle}">Pay Invoice Online</a>`
     : '';
   const portalButton = portalLink
-    ? `<a
-          href="${portalLink}"
-          style="background:${buttonColor}; color:${buttonTextColor}; padding:12px 24px; text-decoration:none; border-radius:8px; display:inline-block; font-weight:700;"
-        >
-          Access Client Portal
-        </a>`
+    ? `<a class="invoice-payment-action" href="${portalLink}" style="${paymentActionStyle}">Access Client Portal</a>`
     : '';
   const onlinePaymentSection =
     payOnlineButton || portalButton
       ? `<div style="margin:10px 0 12px 0;">
-          <table role="presentation" style="border-collapse:separate; border-spacing:0;">
-            <tr>
-              ${payOnlineButton ? `<td style="padding:0 12px 0 0;">${payOnlineButton}</td>` : ''}
-              ${portalButton ? `<td style="padding:0;">${portalButton}</td>` : ''}
-            </tr>
-          </table>
+          ${payOnlineButton}
+          ${portalButton}
           ${hasStripeCredentials && processingFeeMessage ? `<p style="margin:8px 0 0 0; color:#6b7280; font-size:12px; line-height:1.35;">${processingFeeMessage}</p>` : ''}
         </div>`
       : '';
@@ -760,6 +747,11 @@ export async function sendInvoiceEmail(
     : '';
 
   const buildHtml = (copyNotice?: string) => `
+    ${!isPaid && (payOnlineButton || portalButton) ? `<style>
+      @media only screen and (max-width:480px) {
+        .invoice-payment-action { display:block !important; margin-right:0 !important; min-width:0 !important; }
+      }
+    </style>` : ''}
     <div style="font-family:system-ui,sans-serif; max-width:600px; margin:0 auto; padding:20px; border:1px solid #eee; border-radius:12px;">
       ${copyNotice ? `<p style="padding:10px 12px; background:#f4f4ff; border-radius:8px; color:#4f46e5; font-weight:600; margin:0 0 12px 0;">${copyNotice}</p>` : ''}
       <table style="width:100%; border-collapse:collapse; margin-bottom:12px;">

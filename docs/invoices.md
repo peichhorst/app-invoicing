@@ -44,6 +44,10 @@ Recurring invoices and automatic recurring-payment setup are available to paid P
 - Grand total
 - Payment terms
 
+On the invoice list, expand **More actions** to find the red trash button immediately beside the email button.
+
+When both payment links are available, the invoice email stacks **Pay Invoice Online** and **Access Client Portal** on narrow screens.
+
 ## Invoice Templates
 
 ### Template Creation

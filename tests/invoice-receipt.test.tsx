@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 
 const mock = vi.hoisted(() => ({ find: vi.fn(), send: vi.fn() }));
-vi.mock('@/lib/prisma', () => ({ default: { invoice: { findFirst: mock.find } } }));
+vi.mock('@/lib/prisma', () => ({ default: { invoice: { findFirst: mock.find }, clientPortalUser: { findFirst: async () => ({ portalToken: "test-portal" }) } } }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('resend', () => ({ Resend: class { emails = { send: mock.send }; } }));
 vi.mock('@react-pdf/renderer', () => ({ renderToBuffer: async () => Buffer.from('mock attachment') }));
@@ -54,4 +54,15 @@ describe.each(['PAID', 'OPEN'])('%s invoice', status => {
     if (paid) expect(payload.html).toContain('Paid on ' + paidAt.toLocaleDateString());
     expect(payload.attachments).toHaveLength(1);
   });
+});
+
+it('renders separate, wrapping payment and portal buttons with a mobile stack rule', async () => {
+  const { sendInvoiceEmail } = await import('@/lib/email');
+  const seller = { ...user, company: { ...user.company, stripeAccountId: 'acct_test', stripePublishableKey: 'pk_test' } };
+  await sendInvoiceEmail({ ...invoice, status: 'OPEN', client: { ...client, id: 'client' } }, client, seller);
+  const { html } = mock.send.mock.lastCall![0];
+  expect(html).toContain('@media only screen and (max-width:480px)');
+  expect(html).toContain('.invoice-payment-action { display:block !important;');
+  expect(html.match(/class="invoice-payment-action"/g)).toHaveLength(2);
+  expect(html).toMatch(/invoice=invoice"[^>]*display:inline-block[^>]*>Pay Invoice Online<\/a>\s*<a[^>]*\/client\/test-portal"[^>]*>Access Client Portal<\/a>/);
 });

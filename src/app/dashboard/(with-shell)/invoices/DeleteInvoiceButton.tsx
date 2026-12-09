@@ -35,7 +35,7 @@ export function DeleteInvoiceButton({ invoiceId }: Props) {
         type="button"
         onClick={() => setShowConfirm(true)}
         disabled={isPending}
-        className="inline-flex items-center justify-center rounded-lg border border-red-200 px-3 py-1.5 text-sm font-semibold text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer disabled:opacity-60"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer disabled:opacity-60"
         title="Permanently delete invoice"
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />

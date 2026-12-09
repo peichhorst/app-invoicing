@@ -461,16 +461,16 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                                 )}
                                 <Link
                                     href={`/dashboard/invoices/${invoice.id}`}
-                                    className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand-primary-200 bg-white text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
                                     title="View invoice"
                                   >
                                     <Eye className="h-4 w-4" aria-hidden="true" />
                                   </Link>
                                 <details><summary className="text-sm">More actions</summary>
-                                <div className="grid w-full max-w-[140px] grid-cols-2 gap-2 justify-items-center">
+                                <div className="mt-2 grid w-full max-w-[140px] grid-cols-2 items-start justify-items-center gap-2">
                                   <Link
                                     href={`/dashboard/invoices/new?edit=${invoice.id}`}
-                                    className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand-primary-200 bg-white text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
                                     title="Edit invoice"
                                   >
                                     <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -480,29 +480,25 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                                     href={`/dashboard/invoices/${invoice.id}/pdf`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand-primary-200 bg-white text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
                                     title="Download PDF"
                                   >
                                     <FileText className="h-4 w-4" aria-hidden="true" />
                                   </Link>
-                                  <div className="inline-flex items-center justify-center">
-                                    <ResendButton invoiceId={invoice.id} hasBeenSent={hasBeenSent} />
-                                  </div>
+                                  <DeleteInvoiceButton invoiceId={invoice.id} />
+                                  <ResendButton invoiceId={invoice.id} hasBeenSent={hasBeenSent} />
                                   {invoice.shortCode && (
                                     <Link
                                       href={`/p/${invoice.shortCode}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-2 text-emerald-700 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100"
+                                      className="col-span-2 inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 text-sm font-semibold text-emerald-700 shadow-sm transition hover:border-emerald-400 hover:bg-emerald-100"
                                       title="View public invoice"
                                     >
                                       <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                                      <span className="text-xs font-semibold">Public Invoice</span>
+                                      <span>Public Invoice</span>
                                     </Link>
                                   )}
-                                  <div className="col-span-2 flex justify-center">
-                                    <DeleteInvoiceButton invoiceId={invoice.id} />
-                                  </div>
                                 </div>
                                 </details>
                               </>

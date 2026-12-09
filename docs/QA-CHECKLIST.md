@@ -833,3 +833,11 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 - PASS (local PostgreSQL): A signed proposal and signed contract converted concurrently after regular draft saves, received distinct numbers from the shared sequence, and updated their source records.
 - PASS (local PostgreSQL): Regular New Invoice saves succeeded with a fixture that occupies all five candidates issued by the former count-based allocator. Automatic retries advance past a rejected number.
 - Verify invoice conversion routes with the TypeScript type check before deploying. The contract route selects the invoice ID and number it returns.
+
+### Invoice list action layout
+
+- Open More actions on an active invoice. Confirm the trash button appears beside Email, icon buttons are equally sized, and the Public Invoice link sits below them when available. Click Trash and cancel the confirmation.
+
+### Invoice email buttons
+
+- PASS (local): The mocked outbound invoice email includes both links and the mobile stacking rule. The receipt and invoice email tests passed.
