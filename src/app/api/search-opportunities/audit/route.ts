@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getCurrentUser } from '@/lib/auth';
+import { WEBSITE_AUDIT_SOURCE } from '@/lib/website-audit-report';
 import { SearchOpportunityService } from '@/services/SearchOpportunityService';
 import { auditWebsite } from '@/services/WebsiteAuditService';
 import type { SearchOpportunityInput } from '@/types/search-opportunity';
@@ -24,15 +25,14 @@ export async function POST(request: NextRequest) {
       title: `Website Audit - ${audit.companyName}`,
       companyName: audit.companyName,
       companyWebsite: audit.finalUrl,
-      source: 'Website Audit',
-      sourceType: 'Website Audit',
+      source: WEBSITE_AUDIT_SOURCE,
+      sourceType: WEBSITE_AUDIT_SOURCE,
       externalId,
       url: audit.finalUrl,
       description: audit.summary,
-      opportunityType: 'Website Audit',
+      opportunityType: WEBSITE_AUDIT_SOURCE,
       score: audit.score,
       tags: audit.tags,
-      notes: audit.notes,
       rawPayload: audit.rawPayload,
       status: 'NEW',
     };

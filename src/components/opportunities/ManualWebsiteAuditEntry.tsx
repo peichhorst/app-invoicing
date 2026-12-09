@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 function normalizeWebsiteUrl(value: string) {
@@ -22,13 +24,14 @@ function deriveCompanyName(hostname: string) {
 export default function ManualWebsiteAuditEntry() {
   const [url, setUrl] = useState('');
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ id: string; company: string } | null>(null);
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setLoading(true);
-    setMessage(null);
+    setSaved(null);
     setError(null);
 
     try {
@@ -48,19 +51,10 @@ export default function ManualWebsiteAuditEntry() {
       }
 
       const companyName = payload?.audit?.companyName || fallbackCompanyName;
-      const score = typeof payload?.audit?.score === 'number' ? payload.audit.score : null;
-      const findings = Array.isArray(payload?.audit?.findings) ? payload.audit.findings : [];
-      const topFinding = findings[0]?.message ? String(findings[0].message) : null;
-
+      if (typeof payload?.opportunity?.id !== 'string') throw new Error('The saved audit could not be opened.');
       setUrl('');
-      setMessage(
-        score !== null
-          ? `Saved ${companyName} with audit score ${score}/100.${topFinding ? ` ${topFinding}` : ''}`
-          : `Saved ${companyName} as a website-audit opportunity.`,
-      );
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('search-opportunity-created'));
-      }
+      setSaved({ id: payload.opportunity.id, company: companyName });
+      router.refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Unable to audit website.');
     } finally {
@@ -73,13 +67,16 @@ export default function ManualWebsiteAuditEntry() {
       <div className="mb-4 space-y-1">
         <h2 className="text-xl font-semibold text-zinc-900">Manual Website Audit</h2>
         <p className="text-sm text-zinc-500">
-          Paste a company website to save it as a `Website Audit` opportunity for review and follow-up.
+          Enter a company website to see what you could improve and save a report for follow-up.
         </p>
       </div>
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="flex flex-col gap-3 md:flex-row">
           <input
             type="text"
+            aria-label="Company website"
+            required
+            inputMode="url"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             placeholder="example.com or https://example.com"
@@ -93,9 +90,18 @@ export default function ManualWebsiteAuditEntry() {
             {loading ? 'Auditing...' : 'Audit Website'}
           </button>
         </div>
-        {message && <p className="text-sm text-emerald-700">{message}</p>}
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {saved && (
+          <p role="status" className="text-sm text-emerald-700">
+            Saved audit for {saved.company}.{' '}
+            <Link className="font-semibold underline" href={'/dashboard/opportunities/' + saved.id}>View report</Link>
+          </p>
+        )}
+        {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
       </form>
+      <Link href="/dashboard/opportunities/website-search"
+        className="mt-4 inline-block text-sm font-medium text-brand-primary-700 hover:underline">
+        Website Search Campaigns
+      </Link>
     </div>
   );
 }

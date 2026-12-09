@@ -1,3 +1,5 @@
+import { WebsiteAuditReport } from '@/components/opportunities/WebsiteAuditReport';
+import { WEBSITE_AUDIT_SOURCE } from '@/lib/website-audit-report';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
@@ -18,6 +20,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
   if (!opportunity) {
     notFound();
   }
+  if (opportunity.source === WEBSITE_AUDIT_SOURCE) return <WebsiteAuditReport audit={opportunity} />;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6">

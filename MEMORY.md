@@ -13,6 +13,7 @@
 - Message recipient lists are stored as JSON-encoded strings with parse/serialize helpers.
 
 ## Latest Update
+2026-12-09: Moved manual website audits and saved reports to a dedicated page and added evidence, impact, and suggested fixes to new reports.
 2026-12-09: Added a saved-invoice delivery dialog and a separate timestamp for manual delivery, preserving payment status and email history.
 2026-12-09: Added a divider and Super Admin sidebar label above Users and Readiness.
 2026-12-09: Moved owner payment instructions to an optional onboarding step and documented the broader onboarding improvement plan.

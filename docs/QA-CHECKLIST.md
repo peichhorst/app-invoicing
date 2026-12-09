@@ -926,3 +926,10 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 - Validation performed ? Applied the additive migration to a disposable local database. In Chromium, opened and canceled the dialog, marked an open invoice as sent manually, reloaded the detail and list pages, and confirmed that the invoice stayed Open with a zero email count and zero amount paid. Mocked tests verified successful and failed email delivery and repeated manual submissions.
 - Result ? PASS locally. Live email delivery was not exercised.
 - Release ? Apply the invoice manual delivery timestamp migration before deploying the app update.
+
+## Website Audits page and report (2026-12-09)
+
+- Change tested ? Opportunities links to a dedicated Website Audits page. Manual audit, saved reports, and Website Search Campaigns are accessible from that page.
+- Validation performed ? TypeScript and 11 targeted tests passed. In Chromium against the local workspace, audited a public sample site, opened the findings, verified the saved audit appeared, and checked that the default opportunities list excluded audit records.
+- Result ? PASS locally.
+- Manual flow ? Audit a company domain, open the saved report, review the evidence for the top findings, and verify any finding in the browser before using it in outreach.

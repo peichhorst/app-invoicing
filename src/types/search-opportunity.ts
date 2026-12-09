@@ -93,6 +93,7 @@ export interface SearchOpportunityFilters {
   query?: string;
   status?: SearchOpportunityStatus[];
   source?: string[];
+  excludeWebsiteAudits?: boolean;
   remoteStatus?: string[];
   scoreMin?: number;
   scoreMax?: number;

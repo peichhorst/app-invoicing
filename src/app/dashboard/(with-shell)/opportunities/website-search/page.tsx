@@ -23,10 +23,10 @@ export default async function WebsiteSearchCampaignsPage({ searchParams }: { sea
     <div className="mx-auto max-w-7xl space-y-6 p-6">
       <div className="flex flex-col gap-2">
         <Link
-          href="/dashboard/opportunities"
+          href="/dashboard/opportunities/website-audits"
           className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500"
         >
-          Back to opportunities
+          Back to Website Audits
         </Link>
         <h1 className="text-3xl font-bold text-zinc-900">Website Search Campaigns</h1>
         <p className="text-sm text-zinc-500">

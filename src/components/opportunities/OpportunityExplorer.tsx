@@ -27,7 +27,7 @@ const STATUS_OPTIONS: { value: SearchOpportunityStatus | ''; label: string }[] =
 ];
 
 const SOURCE_OPTIONS = [
-  { value: '', label: 'All sources' },
+  { value: '', label: 'Listings and other leads' },
   { value: 'ClientWave Search', label: 'ClientWave Search' },
   { value: 'Website Audit', label: 'Website Audit' },
   { value: 'TheirStack Job', label: 'TheirStack Job' },
@@ -131,6 +131,8 @@ export const OpportunityExplorer = () => {
     }
     if (filters.source) {
       params.set('source', filters.source);
+    } else {
+      params.set('excludeWebsiteAudits', 'true');
     }
     if (filters.remoteStatus) {
       params.set('remoteStatus', filters.remoteStatus);

@@ -99,6 +99,7 @@ export async function GET(req: NextRequest) {
     const searchParams = url.searchParams;
     const filters: SearchOpportunityFilters = {
       query: searchParams.get('query') ?? undefined,
+      excludeWebsiteAudits: searchParams.get('excludeWebsiteAudits') === 'true',
     };
 
     const parseList = (param: string | null) =>

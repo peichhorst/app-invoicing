@@ -1,3 +1,4 @@
+import { WEBSITE_AUDIT_SOURCE } from '@/lib/website-audit-report';
 import type { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import {
@@ -267,6 +268,7 @@ export class SearchOpportunityService {
     const {
       status,
       source,
+      excludeWebsiteAudits,
       remoteStatus,
       scoreMin,
       scoreMax,
@@ -290,6 +292,8 @@ export class SearchOpportunityService {
     }
     if (source && source.length > 0) {
       where.source = { in: source };
+    } else if (excludeWebsiteAudits) {
+      where.source = { not: WEBSITE_AUDIT_SOURCE };
     }
     if (remoteStatus && remoteStatus.length > 0) {
       where.remoteStatus = { in: remoteStatus };

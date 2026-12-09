@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readWebsiteAuditReport } from '@/lib/website-audit-report';
 import { analyzeWebsiteHtml } from '@/services/WebsiteAuditService';
 
 describe('website audit service', () => {
@@ -33,7 +34,7 @@ describe('website audit service', () => {
     expect(result.companyName).toBe('Northwind Studio');
     expect(result.score).toBeGreaterThanOrEqual(85);
     expect(result.findings.every((finding) => finding.severity !== 'high')).toBe(true);
-    expect(result.strengths).toContain('A visible call-to-action is present.');
+    expect(result.strengths).toContain('The page HTML includes an action-oriented link or button.');
     expect(result.tags).toContain('website-audit');
   });
 
@@ -58,4 +59,37 @@ describe('website audit service', () => {
     expect(result.tags).toContain('missing-https');
     expect(result.notes).toContain('Weaknesses / opportunities');
   });
+});
+
+it('prioritizes contact evidence and ignores newsletter forms, scripts, and hidden content', () => {
+  const url = 'https://studio.test';
+  const result = analyzeWebsiteHtml(url, url, [
+    '<h1>Studio</h1>',
+    '<script>window.example="testimonials"</script>',
+    '<a hidden href="/contact">Book an appointment</a>',
+    '<a href="#">Contact</a>',
+    '<form action="/newsletter"><input type="email"><button>Subscribe</button></form>',
+  ].join(''));
+  expect(result.findings[0]).toMatchObject({
+    key: 'weak-contact-path',
+    evidence: expect.stringContaining('page HTML'),
+    impact: expect.any(String),
+    recommendation: expect.stringContaining('Contact'),
+  });
+  expect(result.tags).toContain('missing-trust-signals');
+  expect(result.rawPayload).toMatchObject({ reportVersion: 1, checkedAt: expect.any(String), finalUrl: url });
+});
+
+it('does not penalize an explicitly decorative empty alt attribute', () => {
+  const url = 'https://studio.test';
+  const result = analyzeWebsiteHtml(url, url, '<img alt=""><img alt=""><img alt="A sample project">');
+  expect(result.tags).not.toContain('weak-accessibility');
+});
+
+it('reads newly saved reports and preserves the legacy fallback', () => {
+  const url = 'https://studio.test/';
+  const { rawPayload } = analyzeWebsiteHtml(url, url, '<h1>Studio</h1>');
+  expect(readWebsiteAuditReport(rawPayload)?.findings[0].key).toBe('weak-contact-path');
+  expect(readWebsiteAuditReport({ findings: [{ message: 'Old finding' }] })).toBeNull();
+  expect(readWebsiteAuditReport({ ...rawPayload, finalUrl: 'javascript:void(0)' })).toBeNull();
 });

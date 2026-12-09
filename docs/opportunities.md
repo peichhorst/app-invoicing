@@ -82,23 +82,19 @@ Use standardized questions to assess opportunity quality:
 - Use the **ClientWave Search** panel at the top of the page to discover new postings
 - Enter a custom query, or run with defaults to use your industry/location context
 
-### Manual Website Audit
-- Open **Dashboard > Opportunities**
-- Use the **Manual Website Audit** card to paste a company website URL
-- ClientWave fetches the homepage, scores it with a first-pass audit rubric, and saves the result as a dedicated `Website Audit` opportunity source so you can qualify it before any proposal work
+### Website Audits
 
-Usage Example:
-- Open **Opportunities**
-- Paste `example.com` into **Manual Website Audit**
-- Click **Audit Website**
-- Review the new `Website Audit` record in the saved opportunities list, including score, tags, and audit notes
-- Open the saved record detail page to read the first-pass strengths and weaknesses summary
+Open **Dashboard ? Opportunities ? Website Audits** to run a manual audit or revisit a saved report. Audits have their own list. **Saved Opportunities** focuses on listings and other leads by default, and its source filter can still show Website Audit records for follow-up.
+
+1. Enter a company domain in **Manual Website Audit** and choose **Audit Website**.
+2. Choose **View report** to see up to three findings first. Each shows the evidence, why it matters, and a fix you could offer. Expand **More findings** to review the rest.
+3. Use the inspected page link to verify your strongest finding before contacting the business. The audit checks the HTML of one page. It cannot verify mobile layout, interactive behavior, or what is on other pages.
+
+For example, if an audit could not detect a contact link on the homepage, open that page to check whether its mobile menu provides one. If there is a gap, offer to add a clear **Request a quote** link and test where it leads. Re-auditing a saved domain updates its report and keeps its follow-up notes. Older reports retain their original notes and can be rerun for structured findings.
 
 ### Website Search Campaigns
-- Open **Dashboard > Opportunities**
-- Use the **Automated Website Search** card to open **Website Search Campaigns**
-- Create a campaign with a name, industry, location, optional keywords, maximum domains, and the discovery-provider label you plan to use
-- Start or cancel the campaign from the list or detail page
+
+The **Website Search Campaigns** link sits inside **Manual Website Audit**. Open it to create or manage a website discovery campaign.
 
 Usage Example:
 - Open **Website Search Campaigns**
