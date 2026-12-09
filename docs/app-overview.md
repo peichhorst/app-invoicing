@@ -4,6 +4,10 @@ ClientWave is a business operations app for service-based companies that need to
 
 At a high level, the app combines lightweight CRM, sales workflow, invoicing, payment collection, client-facing portals, and operational reporting. Instead of treating leads, proposals, invoices, payments, and follow-up as separate tools, ClientWave keeps them connected so teams can move work forward without re-entering the same information in multiple systems.
 
+On desktop and mobile, the dashboard sidebar lists Documentation directly below Team, followed by Chat. If your role has no Team access, Documentation appears after Messaging.
+
+Dashboard totals for leads, clients, and invoices use the same access rules as their default list pages. Workspace Owners and Admins see their workspace totals. Other users see assigned leads and clients and their own invoices.
+
 ## What The App Does
 
 ClientWave helps a business:

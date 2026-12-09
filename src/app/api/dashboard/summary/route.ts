@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
+import { getDashboardRecordCounts } from '@/lib/dashboard-record-counts';
 import { getCurrentUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -11,25 +11,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Missing companyId' }, { status: 400 });
   }
   const user = await getCurrentUser();
-  if (!user || (user.companyId !== companyId && user.company?.id !== companyId)) {
+  if (!user || (user.companyId ?? user.company?.id) !== companyId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
-  const [leadsCount, clientsCount, teamCount, proposalsCount, contractsCount, invoicesCount, recurringCount] = await Promise.all([
-    prisma.lead.count({ where: { companyId, archived: false } }),
-    prisma.client.count({ where: { companyId, archived: false } }),
-    prisma.user.count({ where: { companyId } }),
-    prisma.proposal.count({ where: { user: { companyId } } }),
-    prisma.contract.count({ where: { client: { companyId } } }),
-    prisma.invoice.count({ where: { client: { companyId } } }),
-    prisma.recurringInvoice.count({ where: { client: { companyId } } }),
-  ]);
-  return NextResponse.json({
-    leadsCount,
-    clientsCount,
-    teamCount,
-    proposalsCount,
-    contractsCount,
-    invoicesCount,
-    recurringCount,
-  });
+  return NextResponse.json(await getDashboardRecordCounts(user, companyId));
 }

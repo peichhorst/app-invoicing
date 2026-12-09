@@ -1,3 +1,4 @@
+import { invoiceVisibilityWhere } from '@/lib/invoice-scope';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
@@ -35,14 +36,9 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const requestedFilter = url.searchParams.get('filter');
   const statuses = getStatusesForFilter(requestedFilter);
-  const isOwnerOrAdmin = user.role === 'OWNER' || user.role === 'ADMIN';
-  const companyId = user.companyId ?? user.company?.id ?? null;
-
   const invoices = await prisma.invoice.findMany({
     where: {
-      ...(isOwnerOrAdmin
-        ? { user: { companyId: companyId ?? undefined } }
-        : { userId: user.id }),
+      ...invoiceVisibilityWhere(user),
       ...(statuses ? { status: { in: statuses } } : {}),
     },
     include: {

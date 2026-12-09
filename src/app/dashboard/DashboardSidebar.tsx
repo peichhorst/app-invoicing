@@ -122,9 +122,10 @@ const navItems: NavItem[] = [
   { label: 'Reporting', href: '/dashboard/reporting', icon: BarChart2 },
   { label: 'Resources', href: '/dashboard/resources', icon: Files },
   { label: 'Compliance', href: '/dashboard/compliance', icon: PieChart },
+  { label: 'Messaging', href: '/dashboard/messaging', icon: Bell },
+  { label: 'Team', href: '/dashboard/team', icon: Users, requiresElevated: true },
   { label: 'Documentation', href: '/docs', icon: BookOpen },
   { label: 'Chat', href: '/chat', icon: MessageCircle },
-  { label: 'Messaging', href: '/dashboard/messaging', icon: Bell },
 ];
 
 export function DashboardSidebar({ className, role = null, profile = null }: DashboardSidebarProps) {
@@ -170,7 +171,6 @@ export function DashboardSidebar({ className, role = null, profile = null }: Das
   }, []);
 
   const checkActive = (href: string, exact?: boolean) => isDashboardNavActive(pathname, href, exact);
-  const isTeamActive = Boolean(pathname?.startsWith('/dashboard/team'));
   const isAdminUsersActive = Boolean(pathname?.startsWith('/dashboard/admin/users'));
   const isReadinessActive = Boolean(pathname?.startsWith('/dashboard/readiness'));
 
@@ -296,37 +296,6 @@ export function DashboardSidebar({ className, role = null, profile = null }: Das
               );
             })}
           </div>
-          {(role === 'OWNER' || role === 'ADMIN' || role === 'SUPERADMIN') && (
-            <div className={`space-y-[1px] pt-0 pl-0 ${sidebarTheme === 'dark' ? '' : 'border-t border-white/30'}`}>
-              <Link
-                href="/dashboard/team"
-                className={`group flex w-full items-center gap-3 px-4 py-2 transition ${
-                  collapsed ? 'justify-center' : ''
-                } ${
-                  isTeamActive
-                    ? 'bg-brand-primary-700 text-[var(--color-brand-contrast)]'
-                    : `${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} hover:bg-brand-primary-700 hover:text-[var(--color-brand-contrast)]`
-                }`}
-              >
-                <Users
-                  size={18}
-                  className={`transition ${
-                    isTeamActive
-                      ? 'text-[var(--color-brand-contrast)]'
-                      : `${sidebarTheme === 'dark' ? 'text-zinc-300' : 'text-[var(--color-brand-sidebar-text)] md:text-[var(--color-brand-logo-text)]'} group-hover:text-[var(--color-brand-contrast)]`
-                  }`}
-                />
-                {!collapsed && (
-                  <span
-                    className={`transition ${isTeamActive ? 'text-[var(--color-brand-contrast)]' : 'group-hover:text-[var(--color-brand-contrast)]'}`}
-                  >
-                    Team
-                  </span>
-                )}
-              </Link>
-            </div>
-          )}
-
           {role === 'SUPERADMIN' && (
             <div className={`space-y-[1px] pt-0 pl-0 ${sidebarTheme === 'dark' ? '' : 'border-t border-white/30'}`}>
               <Link

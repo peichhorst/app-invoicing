@@ -7,9 +7,10 @@ import { ConfirmationModal } from '@/components/ui/ConfirmationModal';
 
 type Props = {
   invoiceId: string;
+  returnToList?: boolean;
 };
 
-export function DeleteInvoiceButton({ invoiceId }: Props) {
+export function DeleteInvoiceButton({ invoiceId, returnToList = false }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [showConfirm, setShowConfirm] = useState(false);
@@ -22,6 +23,7 @@ export function DeleteInvoiceButton({ invoiceId }: Props) {
           const payload = await res.json().catch(() => null);
           throw new Error(payload?.error || 'Failed to delete invoice.');
         }
+        if (returnToList) router.replace('/dashboard/invoices');
         router.refresh();
       } catch (error) {
         alert(error instanceof Error ? error.message : 'Failed to delete invoice.');
@@ -35,11 +37,11 @@ export function DeleteInvoiceButton({ invoiceId }: Props) {
         type="button"
         onClick={() => setShowConfirm(true)}
         disabled={isPending}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer disabled:opacity-60"
+        className="inline-flex min-h-9 items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-lg border border-red-200 bg-white text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer disabled:opacity-60"
         title="Permanently delete invoice"
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
-        <span className="sr-only">Delete</span>
+        <span>Delete invoice</span>
       </button>
       <ConfirmationModal
         isOpen={showConfirm}

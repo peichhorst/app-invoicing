@@ -7,9 +7,10 @@ import { Check, LoaderCircle, Mail } from 'lucide-react';
 type Props = {
   invoiceId: string;
   hasBeenSent: boolean;
+  showClientLabel?: boolean;
 };
 
-export function ResendButton({ invoiceId, hasBeenSent }: Props) {
+export function ResendButton({ invoiceId, hasBeenSent, showClientLabel = false }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [activeMode, setActiveMode] = useState<'original' | 'reminder' | null>(null);
@@ -58,11 +59,9 @@ export function ResendButton({ invoiceId, hasBeenSent }: Props) {
   };
 
   const buttonTitle = hasBeenSent ? 'Resend invoice' : 'Send invoice';
-  const buttonSrLabel = sending
-    ? 'Sending...'
-    : hasBeenSent
-    ? 'Choose resend mode'
-    : 'Send invoice';
+  const actionLabel = hasBeenSent ? 'Resend' : 'Send';
+  const label = sending ? 'Sending?' : showSuccessCheck ? 'Sent' : showClientLabel ? actionLabel + ' to Client' : actionLabel;
+  const accessibilityLabel = showClientLabel || sending || showSuccessCheck ? label : buttonTitle;
 
   return (
     <div className="relative flex items-center justify-center">
@@ -70,8 +69,9 @@ export function ResendButton({ invoiceId, hasBeenSent }: Props) {
         type="button"
         onClick={handleClick}
         disabled={sending}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand-primary-200 bg-white text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50 disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex min-h-9 items-center justify-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-lg border border-brand-primary-200 bg-white text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50 disabled:cursor-not-allowed disabled:opacity-50"
         title={buttonTitle}
+        aria-label={accessibilityLabel}
       >
         {sending ? (
           <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -80,7 +80,7 @@ export function ResendButton({ invoiceId, hasBeenSent }: Props) {
         ) : (
           <Mail className="h-4 w-4" aria-hidden="true" />
         )}
-        <span className="sr-only">{buttonSrLabel}</span>
+        <span aria-live="polite">{label}</span>
       </button>
 
       {isOpen && (

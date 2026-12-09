@@ -872,3 +872,38 @@ Next recommended action: Obtain explicit approval for the new public tool, apply
 - Result ? PASS. Browser end-to-end testing was not run.
 - Regressions found ? None in the targeted checks.
 - Manual flow ? Enable all four methods and open an unpaid invoice. Check the preview and public invoice at narrow and wide widths, then open a newly generated PDF. Disable one method and verify its card disappears.
+
+## Invoice line-item column widths (2026-12-09)
+
+- Change tested ? The description can wrap while numeric headers and values remain on one line in the invoice table.
+- Validation performed ? Ran 16 targeted invoice display, preview, and receipt tests. Reviewed the wide table rules and the dashboard's narrow card breakpoint.
+- Result ? PASS for targeted tests. Browser layout was not verified.
+- Regressions found ? None in the targeted checks.
+- Manual flow ? Open an invoice with a long multiline description and verify that **Unit Price**, **Tax %**, and **Line Total** fit on one line in the wide dashboard table. Narrow the browser and verify that the item cards retain their labels and description line breaks.
+
+## Invoice, client, and lead row actions (2026-12-09)
+
+- Change tested ? Invoices expose Edit and Send on the row, with occasional actions in the disclosure and Delete at the bottom. Client and lead names open details in the desktop list.
+- Validation performed ? Ran TypeScript and 27 focused action, invoice status, receipt, pagination, and paid-date tests.
+- Result ? PASS for those checks. The broader refund webhook suite reproduced three previously recorded failures. Browser end-to-end testing was not run.
+- Manual flow ? On mobile and desktop, select an invoice number, confirm Edit and Send are visible, open More actions, and cancel the Delete confirmation. Check that a voided invoice shows Restore and that a lead offers conversion on the row.
+
+## Invoice detail send and delete (2026-12-09)
+
+- Change tested ? Send and resend controls on invoice details, with confirmed deletion and return to the invoice list.
+- Validation performed ? Ran 29 targeted invoice detail, receipt, list action, creation, and deletion tests.
+- Result ? PASS. Browser confirmation, navigation, and email delivery were not exercised.
+- Manual flow ? Open a test invoice with an email address and verify Send or Resend is shown. Cancel deletion once and confirm the invoice remains. Confirm deletion on a disposable invoice and verify the invoice list opens.
+
+## Dashboard sidebar link order (2026-12-09)
+
+- Change tested ? Team, Documentation, and Chat appear in that order in the shared desktop and mobile sidebar. Team remains restricted to elevated roles.
+- Validation performed ? Ran eight navigation tests and checked the shared sidebar order and role filter.
+- Result ? PASS. Browser validation was not run.
+
+## Dashboard counts and invoice scope (2026-12-09)
+
+- Change tested ? Align dashboard counts with default lead, client, and invoice lists. Scope the workspace invoice list, details, and export to the signed-in seller or authorized workspace.
+- Validation performed ? Ran 48 targeted tests, including a second-workspace fixture, a platform administrator in the regular invoice list, a workspace administrator without a workspace, and a summary request for a different workspace.
+- Result ? PASS locally. Live account assignments and record counts were not checked.
+- Manual flow ? Sign in with two separate workspace accounts and compare each dashboard count with its default list. Confirm the workspace invoice list never includes invoices belonging to the other workspace.

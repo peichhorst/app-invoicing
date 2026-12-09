@@ -12,9 +12,10 @@ function escapeCsv(value: unknown) {
 export async function GET(_request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!(user.companyId ?? user.company?.id)) return NextResponse.json({ error: 'Workspace required' }, { status: 403 });
 
   const clients = await prisma.client.findMany({
-    where: clientVisibilityWhere(user),
+    where: { ...clientVisibilityWhere(user), archived: false, isLead: false },
     orderBy: { companyName: 'asc' },
   });
 

@@ -9,6 +9,8 @@ The Clients module serves as your centralized customer relationship hub, storing
 - If a lead signs a proposal and you complete that proposal or convert it into a contract, ClientWave automatically creates or reuses the client record and links downstream invoicing to that client.
 - Converted leads are preserved instead of deleted so reporting can still show where the customer came from.
 
+On the desktop client list, select the client name to open the profile or use **Edit** on the row. Workspace owners can open **More actions** for client portal access and deletion.
+
 ## Client Profiles
 
 ### Essential Information

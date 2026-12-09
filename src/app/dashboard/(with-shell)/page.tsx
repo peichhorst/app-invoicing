@@ -355,7 +355,7 @@ export default async function Page() {
 
           {/* Unread Messages Section above business summary */}
           {/* Leads & Clients Summary Section */}
-          <LeadsClientsSummary companyId={hydratedUser?.company?.id} totalRevenueDebug={totalRevenueDebug} />
+          {hydratedUser && <LeadsClientsSummary user={hydratedUser} totalRevenueDebug={totalRevenueDebug} />}
 
 
           {/* Appointments section (same action-capable table as Appointments page) */}

@@ -1,17 +1,18 @@
-import prisma from '@/lib/prisma';
+import { getDashboardRecordCounts } from '@/lib/dashboard-record-counts';
 import { Users, UserPlus, User, FileText, Repeat } from 'lucide-react';
 import { TotalRevenueSection } from '@/components/TotalRevenueSection';
 import type { RevenueDebugData } from '@/types/revenue';
 import React from 'react';
 
 type Props = {
-  companyId?: string;
+  user: Parameters<typeof getDashboardRecordCounts>[0];
   totalRevenueDebug?: RevenueDebugData | null;
 };
 
-export default async function LeadsClientsSummary({ companyId, totalRevenueDebug }: Props) {
+export default async function LeadsClientsSummary({ user, totalRevenueDebug }: Props) {
+  const companyId = user.companyId ?? user.company?.id;
   if (!companyId) return null;
-  const [
+  const {
     leadsCount,
     clientsCount,
     teamCount,
@@ -19,15 +20,7 @@ export default async function LeadsClientsSummary({ companyId, totalRevenueDebug
     contractsCount,
     invoicesCount,
     recurringCount,
-  ] = await Promise.all([
-    prisma.lead.count({ where: { companyId, archived: false } }),
-    prisma.client.count({ where: { companyId, archived: false } }),
-    prisma.user.count({ where: { companyId } }),
-    prisma.proposal.count({ where: { user: { companyId } } }),
-    prisma.contract.count({ where: { client: { companyId } } }),
-    prisma.invoice.count({ where: { client: { companyId } } }),
-    prisma.recurringInvoice.count({ where: { client: { companyId } } }),
-  ]);
+  } = await getDashboardRecordCounts(user, companyId);
   return (
     <>
       <div className="rounded-2xl border border-brand-primary-600 bg-white shadow-sm mb-6">

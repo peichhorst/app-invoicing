@@ -1,3 +1,4 @@
+import { clientVisibilityWhere } from '@/lib/client-scope';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
@@ -11,9 +12,10 @@ function escapeCsv(value: unknown) {
 export async function GET(_request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!(user.companyId ?? user.company?.id)) return NextResponse.json({ error: 'Workspace required' }, { status: 403 });
 
   const leads = await prisma.lead.findMany({
-    where: { companyId: user.companyId || '', archived: false },
+    where: { ...clientVisibilityWhere(user), archived: false },
     orderBy: { createdAt: 'desc' },
   });
 

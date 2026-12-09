@@ -13,6 +13,11 @@
 - Message recipient lists are stored as JSON-encoded strings with parse/serialize helpers.
 
 ## Latest Update
+2026-12-09: Matched dashboard lead, client, and invoice counts to list visibility and removed the platform-wide invoice query from the workspace invoice list.
+2026-12-09: Ordered the shared desktop and mobile dashboard sidebar as Team, Documentation, then Chat.
+2026-12-09: Added send and resend actions to invoice details along with confirmed deletion and a return to the invoice list.
+2026-12-09: Made invoice numbers open details, surfaced Edit and Send, grouped occasional invoice actions, and simplified Lead and Client row actions.
+2026-12-09: Kept numeric line-item headers and values together on invoice views and restored description line breaks on the dashboard detail page.
 2026-12-09: Put online payment first and gave Venmo, Zelle, and Check separate sections across invoice previews, PDFs, public invoices, and emails.
 2026-12-09: Made invoice line-item descriptions multiline and preserved manual line breaks in the preview and invoice details.
 2026-12-09: Clarified the invoice due-date controls, preserved the default for preselected clients, and corrected month-end defaults.

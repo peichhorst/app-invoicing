@@ -1,3 +1,4 @@
+import { clientVisibilityWhere } from '@/lib/client-scope';
 import { RecordTable } from '@/components/lists/RecordTable';
 import { queryWindow, type ListQuery } from '@/lib/list-pagination';
 import { QueryPagination } from '@/components/lists/ListPagination';
@@ -29,7 +30,9 @@ export default async function Page({ searchParams }: PageProps) {
   const isAdmin = user.role === 'ADMIN';
   const isOwner = user.role === 'OWNER';
   const isOwnerOrAdmin = isOwner || isAdmin;
-  const companyId = user.companyId ?? undefined;
+  const companyId = user.companyId ?? user.company?.id;
+  if (!companyId) return <p className="p-8">Set up a workspace to view this list.</p>;
+  const visibility = clientVisibilityWhere(user);
   const hasCompany = !!companyId;
   const plan = await describePlan(user);
   const isPro = plan.effectiveTier === 'PRO';
@@ -45,16 +48,12 @@ export default async function Page({ searchParams }: PageProps) {
   const sortBy = 'company' as const;
   const sortOrder = 'asc' as const;
 
-  // Show assigned clients when scope is 'my'; else show all
-  const listWhere =
-    scopeValue === 'my'
-      ? { companyId: companyId ? { equals: companyId } : undefined, assignedToId: user.id, archived: false }
-      : { companyId: companyId ? { equals: companyId } : undefined, archived: false };
-
-  // If user is not owner/admin, filter leads to only those assigned to them
-  const leadsWhere = isOwnerOrAdmin
-    ? { companyId: companyId ? { equals: companyId } : undefined, archived: false, isLead: true }
-    : { companyId: companyId ? { equals: companyId } : undefined, assignedToId: user.id, archived: false, isLead: true };
+  const listWhere = {
+    ...visibility,
+    ...(scopeValue === 'my' ? { assignedToId: user.id } : {}),
+    archived: false,
+  };
+  const leadsWhere = { ...visibility, archived: false, isLead: true };
 
   // Fetch clients (isLead: false)
   const clients = await prisma.client.findMany({
@@ -164,7 +163,7 @@ export default async function Page({ searchParams }: PageProps) {
   let limitCount: number | null = null;
   if (hasCompany) {
     limitCount = await prisma.client.count({
-      where: { companyId: companyId ? { equals: companyId } : undefined, archived: false },
+      where: { companyId, archived: false },
     });
   }
 
@@ -366,7 +365,7 @@ export default async function Page({ searchParams }: PageProps) {
                             <td className="px-4 py-4"><BulkSelectRecord id={client.id} name={getDisplayName(client)} /></td>
                             <td className="px-6 py-4">
                               <div className="flex flex-col gap-1">
-                                <span className="font-semibold text-zinc-900">{getDisplayName(client)}</span>
+                                <Link href={`/dashboard/clients/${client.id}`} className="font-semibold text-brand-primary-700 underline-offset-2 hover:underline">{getDisplayName(client)}</Link>
                                 {getSubLine(client) && (
                                   <span className="text-xs text-zinc-500">{getSubLine(client)}</span>
                                 )}
@@ -400,33 +399,36 @@ export default async function Page({ searchParams }: PageProps) {
                             <td className="px-6 py-4 whitespace-nowrap">
                               <div className="flex gap-2">
                                 <Link
-                                  href={`/dashboard/clients/${client.id}`}
-                                  className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                                  title="View client"
-                                >
-                                  <Eye className="h-4 w-4" aria-hidden="true" />
-                                </Link>
-                                <details><summary>More actions</summary><div className="flex flex-wrap gap-2 py-2">{isOwner && (
-                                  <Link
-                                    href={`/portal?clientId=${client.id}&impersonate=1`}
-                                    className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                                    title="Login as client"
-                                    aria-label="Login as client in portal"
-                                  >
-                                    <LogIn className="h-4 w-4" aria-hidden="true" />
-                                  </Link>
-                                )}
-                                <Link
                                   href={`/dashboard/clients/${client.id}/edit`}
                                   className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
                                   title="Edit client"
                                 >
                                   <Pencil className="h-4 w-4" aria-hidden="true" />
                                 </Link>
-                                <DeleteClientButton
-                                  clientId={client.id}
-                                  clientName={client.companyName || client.contactName || 'this client'}
-                                /></div></details>
+                                {isOwner ? (
+                                  <details>
+                                    <summary className="text-xs font-medium text-zinc-600">More actions</summary>
+                                    <div className="mt-2 flex flex-wrap gap-2">
+                                      <Link
+                                        href={`/portal?clientId=${client.id}&impersonate=1`}
+                                        className="inline-flex items-center justify-center rounded-lg border border-brand-primary-200 bg-white p-2 text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
+                                        title="Login as client"
+                                        aria-label="Login as client in portal"
+                                      >
+                                        <LogIn className="h-4 w-4" aria-hidden="true" />
+                                      </Link>
+                                      <DeleteClientButton
+                                        clientId={client.id}
+                                        clientName={client.companyName || client.contactName || 'this client'}
+                                      />
+                                    </div>
+                                  </details>
+                                ) : (
+                                  <DeleteClientButton
+                                    clientId={client.id}
+                                    clientName={client.companyName || client.contactName || 'this client'}
+                                  />
+                                )}
                               </div>
                             </td>
                           </tr>

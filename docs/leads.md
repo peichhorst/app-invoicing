@@ -1,5 +1,7 @@
 # Leads Management
 
+On the desktop lead list, select the lead name to open its details. **Convert to client** and **Delete** are available directly on the row for eligible leads.
+
 ## Bulk Lead Selection and Deletion
 
 The Leads list has row checkboxes, **Select all shown**, a selected count, **Clear selection**, and **Delete selected**, available in desktop and mobile layouts. Both layouts share the same selection. Select all covers only the current rendered list. Changing between My Leads and All Leads or refreshing to a changed list clears the selection.

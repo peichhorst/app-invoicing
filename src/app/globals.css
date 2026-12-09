@@ -376,6 +376,11 @@ a:focus-visible {
 .record-list td :is(select,input:not([type=checkbox]),img) { max-width: 100%; }
 .record-list td .flex { flex-wrap: wrap; }
 .record-list summary { cursor: pointer; }
+.record-list .invoice-detail-items td:first-child { white-space: pre-wrap; }
+@container (width > 53rem) {
+  .record-list .invoice-detail-items th:not(:first-child) { width: 1%; }
+  .record-list .invoice-detail-items :is(th,td):not(:first-child) { white-space: nowrap; }
+}
 @container (max-width: 53rem) {
   .record-list table, .record-list tbody { display: block; }
   .record-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

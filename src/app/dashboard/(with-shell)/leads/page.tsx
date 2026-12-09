@@ -1,3 +1,4 @@
+import { clientVisibilityWhere } from '@/lib/client-scope';
 import { RecordTable } from '@/components/lists/RecordTable';
 import { queryWindow, type ListQuery } from '@/lib/list-pagination';
 import { QueryPagination } from '@/components/lists/ListPagination';
@@ -27,7 +28,9 @@ export default async function LeadsPage({ searchParams }: PageProps) {
   const isAdmin = user.role === 'ADMIN';
   const isOwner = user.role === 'OWNER';
   const isOwnerOrAdmin = isOwner || isAdmin;
-  const companyId = user.companyId ?? undefined;
+  const companyId = user.companyId ?? user.company?.id;
+  if (!companyId) return <p className="p-8">Set up a workspace to view this list.</p>;
+  const visibility = clientVisibilityWhere(user);
 
   // Read from searchParams
   const resolvedSearchParams = searchParams ? await Promise.resolve(searchParams) : undefined;
@@ -36,8 +39,6 @@ export default async function LeadsPage({ searchParams }: PageProps) {
       ? 'my'
       : 'all'
     : 'my';
-  const showAllLeads = scopeValue === 'all';
-  // Always show all leads for the user's company, regardless of assignment or ownership
 
   // Only show scope toggle if there are other users besides current user
   const assignableUsers = isOwnerOrAdmin
@@ -49,10 +50,11 @@ export default async function LeadsPage({ searchParams }: PageProps) {
       : [];
   const hasOtherUsers = assignableUsers.length > 1;
 
-  // Filtering logic: only show assigned leads to regular users
-  const leadsWhere = showAllLeads
-    ? { companyId: companyId ? { equals: companyId } : undefined, archived: false }
-    : { companyId: companyId ? { equals: companyId } : undefined, assignedToId: user.id, archived: false };
+  const leadsWhere = {
+    ...visibility,
+    ...(scopeValue === 'my' ? { assignedToId: user.id } : {}),
+    archived: false,
+  };
 
   let leads = await prisma.lead.findMany({
     where: leadsWhere,
@@ -289,7 +291,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                           <td className="px-4 py-4"><BulkSelectRecord id={lead.id} name={lead.companyName || lead.name || lead.email || 'Unnamed Lead'} /></td>
                           <td className="px-6 py-4">
                             <div className="flex flex-col gap-1">
-                              <span className="font-semibold text-zinc-900">{lead.companyName || lead.name || 'Unnamed Lead'}</span>
+                              <Link href={`/dashboard/leads/${lead.id}`} className="font-semibold text-brand-primary-700 underline-offset-2 hover:underline">{lead.companyName || lead.name || 'Unnamed Lead'}</Link>
                               {lead.name && lead.companyName && (
                                 <span className="text-xs text-zinc-500">{lead.name}</span>
                               )}
@@ -332,37 +334,32 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                               />
                             </td>
                           )}
-                          <td className="px-6 py-4 flex h-full items-center gap-2">
-                            <Link
-                              href={`/dashboard/leads/${lead.id}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-brand-primary-200 bg-white px-3 py-2 text-xs font-semibold text-brand-primary-700 shadow-sm transition hover:border-brand-primary-300 hover:bg-brand-primary-50"
-                              title="View and manage this lead"
-                            >
-                              <Eye className="h-4 w-4" aria-hidden="true" />
-                            </Link>
-                            <details><summary>More actions</summary><div className="flex flex-wrap gap-2 py-2"><DeleteLeadButton
-                              leadId={lead.id}
-                              leadName={lead.companyName || lead.name}
-                              disabled={!!lead.clientId}
-                            />
-                            <form
-                              action={`/api/leads/${lead.id}/convert-to-client`}
-                              method="POST"
-                              style={{ display: 'inline' }}
-                            >
-                              <input type="hidden" name="redirect" value="1" />
-                              <button
-                                type="submit"
-                                disabled={!!lead.clientId}
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 disabled:opacity-60"
-                                title={lead.clientId ? 'Lead already converted' : 'Convert to client'}
-                                aria-label="Convert to client"
+                          <td className="px-6 py-4">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <form
+                                action={`/api/leads/${lead.id}/convert-to-client`}
+                                method="POST"
+                                style={{ display: 'inline' }}
                               >
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-4 w-4">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
-                                </svg>
-                              </button>
-                            </form></div></details>
+                                <input type="hidden" name="redirect" value="1" />
+                                <button
+                                  type="submit"
+                                  disabled={!!lead.clientId}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 disabled:opacity-60"
+                                  title={lead.clientId ? 'Lead already converted' : 'Convert to client'}
+                                  aria-label="Convert to client"
+                                >
+                                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-4 w-4">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
+                                  </svg>
+                                </button>
+                              </form>
+                              <DeleteLeadButton
+                                leadId={lead.id}
+                                leadName={lead.companyName || lead.name}
+                                disabled={!!lead.clientId}
+                              />
+                            </div>
                           </td>
                         </tr>
                       ))}

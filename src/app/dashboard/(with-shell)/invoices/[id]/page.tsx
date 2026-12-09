@@ -1,9 +1,12 @@
+import { invoiceVisibilityWhere } from '@/lib/invoice-scope';
 import { RecordTable } from '@/components/lists/RecordTable';
 import { PagedBody } from '@/components/lists/PagedBody';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import prisma from '@lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { ResendButton } from '@/components/ResendButton';
+import { DeleteInvoiceButton } from '../DeleteInvoiceButton';
 import { MarkInvoicePaidButton } from '../MarkInvoicePaidButton';
 import { RefundInvoiceButton } from '../RefundInvoiceButton';
 import PayNowButton from './PayNowButton';
@@ -12,7 +15,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { generateUniqueShortCode } from '@/lib/shortcodes';
 import InvoicePaidDateEditor from '@/components/invoices/InvoicePaidDateEditor';
 import { getInvoiceDisplayTotals, getInvoiceLineDisplayAmount } from '@/lib/invoice-display';
-import { getLatestSettledPayment, getInvoiceStatusLabel } from '@/lib/invoice-status';
+import { getLatestSettledPayment, getInvoiceStatusLabel, hasInvoiceBeenSent } from '@/lib/invoice-status';
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -28,14 +31,9 @@ const formatCurrency = (value: number) => currencyFormatter.format(Number.isFini
 export default async function InvoiceDetailPage({ params }: PageProps) {
   const user = await getCurrentUser();
   if (!user) redirect('/');
-  const isOwnerOrAdmin = user.role === 'OWNER' || user.role === 'ADMIN';
-  const companyId = user.companyId ?? user.company?.id ?? null;
-
   const { id } = await params;
   const invoice = await prisma.invoice.findFirst({
-    where: isOwnerOrAdmin
-      ? { id, user: { companyId: companyId ?? undefined } }
-      : { id, userId: user.id },
+    where: { ...invoiceVisibilityWhere(user), id },
     include: {
       client: true,
       items: true,
@@ -96,6 +94,12 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const dueOn = invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : 'No due date';
 
   const client = invoice.client;
+  const canSendToClient = Boolean(client?.email?.trim()) && !(
+    invoice.status === InvoiceStatus.VOID ||
+    invoice.status === InvoiceStatus.REFUNDED ||
+    invoice.status === InvoiceStatus.PARTIALLY_REFUNDED ||
+    invoice.status === InvoiceStatus.PARTIALLY_PAID
+  );
 
   return (
     <div className="min-h-screen bg-gray-50 px-6 py-10">
@@ -151,7 +155,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               )}
             </div>
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-3 sm:justify-end">
             <Link
               href="/dashboard/invoices"
               className="inline-flex items-center justify-center rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 shadow-sm transition hover:border-gray-300 hover:bg-white cursor-pointer"
@@ -177,6 +181,10 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                 View Public Invoice
               </Link>
             )}
+            {canSendToClient && (
+              <ResendButton invoiceId={invoice.id} hasBeenSent={hasInvoiceBeenSent(invoice.sentCount)} showClientLabel />
+            )}
+            <DeleteInvoiceButton invoiceId={invoice.id} returnToList />
           </div>
         </div>
 
@@ -224,7 +232,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
         </div>
 
         <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-          <RecordTable columns={['Description','Qty','Unit Price','Tax %','Line Total']} className="w-full divide-y divide-gray-200">
+          <RecordTable columns={['Description','Qty','Unit Price','Tax %','Line Total']} className="invoice-detail-items w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
@@ -253,7 +261,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
                 return (
                   <tr key={item.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-gray-900">{item.description || item.name}</td>
+                    <td className="px-6 py-4 text-sm text-gray-900">{item.description || item.name}</td>
                     <td className="px-6 py-4 text-right text-sm text-gray-700">{quantity}</td>
                     <td className="px-6 py-4 text-right text-sm text-gray-700">{formatCurrency(unitPrice)}</td>
                     <td className="px-6 py-4 text-right text-sm text-gray-700">{rate}%</td>

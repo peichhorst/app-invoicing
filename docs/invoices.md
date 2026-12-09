@@ -2,6 +2,8 @@
 
 The Invoices module allows you to create, send, and track professional invoices efficiently. Streamline your billing process and accelerate payment collection with automated features and professional presentation.
 
+The workspace invoice list and CSV show workspace invoices for Owners and Admins and personal invoices for other users, including platform Superadmins using the regular dashboard. Select an invoice number to open its details. **Edit** and **Send** or **Resend** are available on the row. Open **More actions** for the PDF, the public invoice, and any payment actions that apply. **Delete invoice** is at the bottom and asks for confirmation. Voided invoices show **Restore** as their main action.
+
 ## Invoice Creation
 
 Recurring invoices and automatic recurring-payment setup are available to paid Pro workspaces and active Pro Trial workspaces, including team members who inherit the workspace owner's plan. Free workspaces can continue editing existing invoices but cannot create or newly enable recurring schedules.
@@ -26,6 +28,8 @@ Recurring invoices and automatic recurring-payment setup are available to paid P
 - Invoice title, shown consistently in live preview, public view, dashboard detail, and generated PDF
 - Invoice number (automatically generated or custom). Automatic `INV-` numbers advance from the highest existing numeric `INV-` number on the account, even if earlier invoices were deleted. Invoices generated from proposals and contracts use the same sequence. A custom number must be unique on the account.
 - Write line-item descriptions in a multiline field. Text wraps while you type, and line breaks carry through to the preview and PDF.
+- On the invoice detail page, descriptions wrap within their column while quantity, pricing, and tax stay on single lines in the wide table. Narrow layouts show each item as a labeled card.
+- On the invoice detail page, **Send to Client** emails the invoice to the client?s saved address. **Resend to Client** offers the original email or a reminder. The send action requires a client email and is hidden on voided, partially paid, or refunded invoices. **Delete invoice** asks for confirmation and returns you to the invoice list after deletion.
 - Invoice date and due date
 - Client contact information
 - Your company details and logo
